@@ -8,6 +8,8 @@
 #define PLAYER_COLLISION_Y 6
 #define PLAYER_COLLISION_WIDTH 8
 #define PLAYER_COLLISION_HEIGHT 42
+#define SCREEN_SEAM_SUPPORT_RANGE 8
+#define SCREEN_SEAM_SUPPORT_OFFSET 4
 #define SHOT_SIZE 8
 #define LEVEL_SCREEN_COLUMNS 13
 #define LEVEL_SCREEN_ROWS 8
@@ -21,6 +23,9 @@
 #define OBJECT_TYPE_TELEPORT 2
 #define OBJECT_TYPE_DISK 5
 #define OBJECT_TYPE_EXIT 6
+#define TELEPORT_DURATION 42
+#define TELEPORT_HALF_DURATION (TELEPORT_DURATION / 2)
+#define TELEPORT_FRAME_DURATION 4
 
 enum
 {
@@ -31,7 +36,14 @@ enum
     ANIM_LEFT_JUMP,
     ANIM_RIGHT_JUMP,
     ANIM_LEFT_SHOOT,
-    ANIM_RIGHT_SHOOT
+    ANIM_RIGHT_SHOOT,
+    ANIM_TELEPORT
+};
+
+enum
+{
+    STATE_NORMAL,
+    STATE_TELEPORT
 };
 
 static const u8* collisionShapes;
@@ -51,6 +63,10 @@ static s16 playerX = 12;
 static s16 playerY = 0;
 static s16 playerVelocityY;
 static bool playerOnGround;
+static u8 playerState;
+static u8 teleportTimer;
+static s16 teleportTargetX;
+static s16 teleportTargetY;
 static bool facingRight = TRUE;
 static s16 animation = -1;
 static u8 animationFrame;
@@ -229,6 +245,41 @@ static bool rectangleHitsSolid(
     return FALSE;
 }
 
+static bool playerHasGroundSupport(void)
+{
+    const u32 centerX = playerX + PLAYER_WIDTH / 2;
+    const u16 roomOffsetX = centerX % LEVEL_SCREEN_WIDTH;
+
+    if (rectangleHitsSolid(
+            playerX,
+            playerY + 1,
+            PLAYER_COLLISION_X,
+            PLAYER_COLLISION_Y,
+            PLAYER_COLLISION_WIDTH,
+            PLAYER_COLLISION_HEIGHT))
+        return TRUE;
+
+    if (roomOffsetX > SCREEN_SEAM_SUPPORT_RANGE
+        && roomOffsetX < LEVEL_SCREEN_WIDTH - SCREEN_SEAM_SUPPORT_RANGE)
+        return FALSE;
+
+    return (playerX >= SCREEN_SEAM_SUPPORT_OFFSET
+            && rectangleHitsSolid(
+                playerX - SCREEN_SEAM_SUPPORT_OFFSET,
+                playerY + 1,
+                PLAYER_COLLISION_X,
+                PLAYER_COLLISION_Y,
+                PLAYER_COLLISION_WIDTH,
+                PLAYER_COLLISION_HEIGHT))
+        || rectangleHitsSolid(
+            playerX + SCREEN_SEAM_SUPPORT_OFFSET,
+            playerY + 1,
+            PLAYER_COLLISION_X,
+            PLAYER_COLLISION_Y,
+            PLAYER_COLLISION_WIDTH,
+            PLAYER_COLLISION_HEIGHT);
+}
+
 static void movePlayerHorizontally(s16 distance)
 {
     const s16 direction = (distance < 0) ? -1 : 1;
@@ -286,14 +337,7 @@ static void updatePlayer(s16 horizontalInput, bool jumpPressed)
         playerVelocityY = -9;
         playerOnGround = FALSE;
     }
-    else if (playerOnGround
-             && !rectangleHitsSolid(
-                    playerX,
-                    playerY + 1,
-                    PLAYER_COLLISION_X,
-                    PLAYER_COLLISION_Y,
-                    PLAYER_COLLISION_WIDTH,
-                    PLAYER_COLLISION_HEIGHT))
+    else if (playerOnGround && !playerHasGroundSupport())
     {
         playerOnGround = FALSE;
     }
@@ -338,6 +382,9 @@ static void updatePlayerAnimation(bool moving)
 {
     s16 nextAnimation;
 
+    if (playerState == STATE_TELEPORT)
+        return;
+
     if (!playerOnGround)
         nextAnimation = facingRight ? ANIM_RIGHT_JUMP : ANIM_LEFT_JUMP;
     else if (shootingTimer > 0)
@@ -369,6 +416,67 @@ static void updatePlayerAnimation(bool moving)
     }
 
     SPR_setFrame(playerSprite, animationFrame);
+}
+
+static void beginTeleport(const u8* object)
+{
+    const u32 targetX =
+        (u32)(object[5] % 16) * LEVEL_SCREEN_WIDTH
+        + LEVEL_SCREEN_OFFSET_X
+        + (u32)object[6] * COLLISION_CELL_SIZE;
+    const u32 targetY =
+        (u32)(object[5] / 16) * LEVEL_SCREEN_HEIGHT
+        + LEVEL_SCREEN_OFFSET_Y
+        + (u32)object[7] * COLLISION_CELL_SIZE;
+
+    teleportTargetX = targetX;
+    teleportTargetY = (targetY > PLAYER_HEIGHT)
+        ? targetY - PLAYER_HEIGHT : 0;
+    teleportTimer = 0;
+    playerState = STATE_TELEPORT;
+    playerVelocityY = 0;
+    playerOnGround = FALSE;
+    shotActive = FALSE;
+    SPR_setPosition(shotSprite, -32, -32);
+    animation = ANIM_TELEPORT;
+    animationFrame = 0;
+    SPR_setAnim(playerSprite, ANIM_TELEPORT);
+    SPR_setFrame(playerSprite, animationFrame);
+    SPR_setVisibility(playerSprite, VISIBLE);
+}
+
+static void updateTeleport(void)
+{
+    u8 frame;
+
+    if (teleportTimer == TELEPORT_HALF_DURATION)
+    {
+        playerX = teleportTargetX;
+        playerY = teleportTargetY;
+        playerVelocityY = 0;
+        playerOnGround = playerHasGroundSupport();
+    }
+
+    if (teleportTimer < TELEPORT_HALF_DURATION)
+    {
+        frame = teleportTimer / TELEPORT_FRAME_DURATION;
+    }
+    else
+    {
+        frame = (TELEPORT_DURATION - 1 - teleportTimer)
+            / TELEPORT_FRAME_DURATION;
+    }
+    if (frame >= 6)
+        frame = 5;
+
+    SPR_setFrame(playerSprite, frame);
+    teleportTimer++;
+    if (teleportTimer >= TELEPORT_DURATION)
+    {
+        playerState = STATE_NORMAL;
+        playerOnGround = playerHasGroundSupport();
+        playerVelocityY = 0;
+    }
 }
 
 static void showError(const char* message)
@@ -529,22 +637,10 @@ static void interactWithLevel(u16 screenNumber, bool downHeld)
 
         if (getObjectType(object) == OBJECT_TYPE_TELEPORT
             && object[5] != 0xFF
+            && playerOnGround
             && playerNearTeleport(object))
         {
-            const u32 targetX =
-                (u32)(object[5] % 16) * LEVEL_SCREEN_WIDTH
-                + LEVEL_SCREEN_OFFSET_X
-                + (u32)object[6] * COLLISION_CELL_SIZE;
-            const u32 targetY =
-                (u32)(object[5] / 16) * LEVEL_SCREEN_HEIGHT
-                + LEVEL_SCREEN_OFFSET_Y
-                + (u32)object[7] * COLLISION_CELL_SIZE;
-
-            playerX = targetX;
-            playerY = (targetY > PLAYER_HEIGHT)
-                ? targetY - PLAYER_HEIGHT : 0;
-            playerVelocityY = 0;
-            playerOnGround = FALSE;
+            beginTeleport(object);
             return;
         }
 
@@ -621,13 +717,15 @@ int main(bool hardReset)
         s16 playerScreenY;
 
         previousJoy = joy;
-        if (!levelComplete)
+        if (!levelComplete && playerState != STATE_TELEPORT)
         {
             updatePlayer(horizontalInput, jumpPressed);
             interactWithLevel(getPlayerScreen(), downHeld);
             if ((joy & BUTTON_B) && !shotActive && shotCooldown == 0)
                 startShot();
         }
+        if (playerState == STATE_TELEPORT)
+            updateTeleport();
         updateShot();
         if (shootingTimer > 0)
             shootingTimer--;

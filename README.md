@@ -21,13 +21,22 @@ level and sprite metadata. This requires the PyElectroMan source data in
 
 The camera stays fixed within each original room and snaps to an adjacent room
 when Jacek crosses a room boundary. Rooms use the 320x224 Mega Drive screen
-size, with the original 13x8 level cells centered inside each room. On Level 1,
-use Left/Right to run, A or C to jump, B to shoot, and Down while touching a
-teleporter to activate it. Collect the three disks and press Down while
-touching the exit to complete the level. The prototype uses the original idle,
-run, and jump frames; because the source has no separate firing pose, shooting
-uses the standing pose and a visible projectile. Gravity and solid Level 1
-blocks/crates use collision data decoded from the original sprite metadata.
+size, with the original 13x8 level cells centered inside each room. Solid
+collision shapes are indexed in global level-cell coordinates, so collision
+checks include neighboring rooms at screen boundaries; ground support bridges
+the narrow horizontal screen margin when solid floor continues on the other
+side. On Level 1, use
+Left/Right to run, A or C to jump, B to shoot, and Down while grounded and
+touching a teleporter to activate it. Portal pairs and destinations follow
+PyElectroMan's nearest-portal-above rule at the same X coordinate, including
+vertical wraparound. Teleporting plays the original dematerialization and
+rematerialization animation over 42 frames (about 0.7 seconds), switches rooms
+midway, and aligns Jacek's feet with the exit portal. Collect the three disks
+and press Down while touching the exit to complete the level. The prototype
+uses the original idle, run, jump, and teleport frames; because the source has
+no separate firing pose, shooting uses the standing pose and a visible
+projectile. Gravity and solid Level 1 blocks/crates use collision data decoded
+from the original sprite metadata.
 
 Run `make clean` to remove generated build files and ROM outputs.
 

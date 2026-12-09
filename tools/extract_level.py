@@ -32,6 +32,7 @@ HERO_ANIMATIONS = (
     ((15, 19),),
     ((0, 1),),
     ((2, 3),),
+    ((36, 42), (37, 43), (38, 44), (39, 45), (40, 46), (41, 47)),
 )
 
 
@@ -192,6 +193,22 @@ def read_sprite_metadata(path):
     ]
 
 
+def find_teleport_target(teleports, screen, x, y):
+    for row_offset in range(17):
+        target_screen = (screen - row_offset * 16) % SCREEN_COUNT
+        y_limit = y if row_offset == 0 else SCREEN_ROWS
+        candidates = [
+            obj for obj in teleports
+            if obj[1] == target_screen and obj[2] == x
+            and 0 < obj[3] < y_limit
+            and (obj[1], obj[2], obj[3]) != (screen, x, y)
+        ]
+        if candidates:
+            candidate = max(candidates, key=lambda obj: obj[3])
+            return target_screen, candidate[2], candidate[3]
+    return 0xFF, 0xFF, 0xFF
+
+
 def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
     names, _, screens = read_level(level_path)
     sprite_sets = [read_sprite_set(sprites_dir / f"{name}.ggs") for name in names]
@@ -271,26 +288,7 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
     for touch, screen, x, y, sprite_id in objects:
         target = (0xFF, 0xFF, 0xFF)
         if touch == 2:
-            for row_offset in range(16):
-                target_screen = (screen - row_offset * 16) % SCREEN_COUNT
-                y_limit = y if row_offset == 0 else SCREEN_ROWS
-                candidates = [
-                    obj for obj in teleports
-                    if obj[1] == target_screen and obj[2] == x
-                    and 0 < obj[3] < y_limit
-                ]
-                if candidates:
-                    candidate = max(candidates, key=lambda obj: obj[3])
-                    target = (target_screen, candidate[2], candidate[3])
-                    break
-            if target[0] == 0xFF:
-                candidates = [
-                    obj for obj in teleports
-                    if obj[1] == screen and obj[2] == x and obj[3] > y
-                ]
-                if candidates:
-                    candidate = min(candidates, key=lambda obj: obj[3])
-                    target = (screen, candidate[2], candidate[3])
+            target = find_teleport_target(teleports, screen, x, y)
 
         records.append((touch, screen, x, y, sprite_id, *target))
 
