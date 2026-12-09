@@ -18,6 +18,7 @@ SPRITES_PER_SET = 64
 SPRITE_PIXELS = 24 * 24
 SPRITE_RECORD_SIZE = 8 + 288 + 48 + 32 + 32 + 32 + 48
 ATLAS_COLUMNS = 16
+ROBOT_DETAIL_VGA_INDICES = (15, 78, 39, 136, 140)
 
 
 def sega_color(color):
@@ -157,7 +158,7 @@ def read_sprite_set(path):
     return sprites
 
 
-def make_palette(source_palette, histogram):
+def make_palette(source_palette, histogram, required_indices=()):
     color_counts = Counter()
     for index, count in histogram.items():
         if index != 0 and count:
@@ -166,7 +167,13 @@ def make_palette(source_palette, histogram):
         return [(0, 0, 0)] * 15
 
     colors = list(color_counts)
-    selected = [max(colors, key=color_counts.get)]
+    selected = []
+    for source_index in required_indices:
+        color = sega_color(source_palette[source_index])
+        if color_counts[color] and color not in selected:
+            selected.append(color)
+    if not selected:
+        selected.append(max(colors, key=color_counts.get))
 
     def distance(first, second):
         return sum((first[channel] - second[channel]) ** 2 for channel in range(3))
@@ -188,6 +195,19 @@ def make_palette(source_palette, histogram):
     while len(selected) < 15:
         selected.append(selected[-1])
     return selected
+
+
+def palette_error(source_palette, histogram, colors):
+    error = 0
+    for source_index, count in histogram.items():
+        if source_index == 0:
+            continue
+        rgb = source_palette[source_index]
+        error += count * min(
+            sum((rgb[channel] - color[channel]) ** 2 for channel in range(3))
+            for color in colors
+        )
+    return error
 
 
 def make_translation(source_palette, colors):
@@ -291,33 +311,63 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
             map_y = screen_y + cell // SCREEN_COLUMNS
             map_tile_ids[map_y * map_width + map_x] = tile_id
 
+    tile_color_histograms = []
     tile_groups = []
-    palette_histograms = {0: Counter(), 2: Counter()}
     tile_usage = Counter(map_tile_ids)
-    for tile_id, tile in enumerate(unique_tiles):
+    for tile in unique_tiles:
         groups = []
+        histograms = []
         for tile_y in range(0, 24, 8):
             for tile_x in range(0, 24, 8):
-                tile_pixels = [
+                histogram = Counter(
                     tile[(tile_y + row) * 24 + tile_x + column]
                     for row in range(8)
                     for column in range(8)
-                ]
+                    if tile[(tile_y + row) * 24 + tile_x + column]
+                )
                 group = 2 if any(
-                    color and is_accent_color(source_palette[color])
-                    for color in tile_pixels
+                    is_accent_color(source_palette[color]) for color in histogram
                 ) else 0
                 groups.append(group)
-                if tile_usage[tile_id]:
-                    histogram = Counter(color for color in tile_pixels if color)
-                    for color, count in histogram.items():
-                        palette_histograms[group][color] += count * tile_usage[tile_id]
+                histograms.append(histogram)
         tile_groups.append(groups)
+        tile_color_histograms.append(histograms)
 
-    palettes = {
-        group: make_palette(source_palette, histogram)
-        for group, histogram in palette_histograms.items()
-    }
+    def build_palettes(groups_by_tile):
+        palette_histograms = {0: Counter(), 2: Counter()}
+        for tile_id, histograms in enumerate(tile_color_histograms):
+            for group, histogram in zip(groups_by_tile[tile_id], histograms):
+                for color, count in histogram.items():
+                    palette_histograms[group][color] += count * tile_usage[tile_id]
+        return {
+            group: make_palette(
+                source_palette,
+                histogram,
+                required_indices=ROBOT_DETAIL_VGA_INDICES if group == 2 else (),
+            )
+            for group, histogram in palette_histograms.items()
+        }
+
+    for _ in range(6):
+        palettes = build_palettes(tile_groups)
+        updated_groups = []
+        for histograms in tile_color_histograms:
+            groups = []
+            for histogram in histograms:
+                if not histogram:
+                    groups.append(0)
+                    continue
+                errors = {
+                    group: palette_error(source_palette, histogram, palettes[group])
+                    for group in (0, 2)
+                }
+                groups.append(min(errors, key=errors.get))
+            updated_groups.append(groups)
+        if updated_groups == tile_groups:
+            break
+        tile_groups = updated_groups
+
+    palettes = build_palettes(tile_groups)
     translations = {
         group: make_translation(source_palette, palette)
         for group, palette in palettes.items()
