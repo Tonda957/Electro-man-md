@@ -10,8 +10,10 @@ Run `make` from the repository root to compile the checked-in Level 1 graphics
 with `zerasul/sgdk:latest`. The output is saved as both `rom.bin` and
 `electroman.md`.
 
-Run `make assets` to regenerate the indexed 16-color map and tile atlas in
-`res/gfx/`. This requires the PyElectroMan source data in
+Run `make assets` to regenerate the indexed map, tile atlas, and separate
+16-color palettes in `res/gfx/`. Level backgrounds use PAL0 for structural
+colors and PAL2 for bright accents; PAL1 and PAL3 remain available for sprites
+and interface elements. This requires the PyElectroMan source data in
 `reference_python/conversion/olddata`.
 
 On the ROM's first screen, use the D-Pad to move the camera around Level 1.

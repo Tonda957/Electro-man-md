@@ -3,6 +3,7 @@
 
 import argparse
 import ast
+import colorsys
 from collections import Counter
 import math
 from pathlib import Path
@@ -17,6 +18,26 @@ SPRITES_PER_SET = 64
 SPRITE_PIXELS = 24 * 24
 SPRITE_RECORD_SIZE = 8 + 288 + 48 + 32 + 32 + 32 + 48
 ATLAS_COLUMNS = 16
+
+
+def sega_color(color):
+    return tuple((component // 32) * 32 for component in color)
+
+
+def is_accent_color(color):
+    red, green, blue = color
+    maximum = max(color)
+    if maximum == 0 or maximum < 112 or (maximum - min(color)) / maximum < 0.6:
+        return False
+
+    hue = colorsys.rgb_to_hsv(red / 255, green / 255, blue / 255)[0] * 360
+    if hue < 70:
+        return maximum >= 176
+    if 78 <= hue <= 155:
+        return maximum >= 112
+    if 160 <= hue <= 190:
+        return maximum >= 160
+    return 260 <= hue <= 330 and maximum >= 128
 
 
 def read_palette(palette_script):
@@ -136,51 +157,37 @@ def read_sprite_set(path):
     return sprites
 
 
-def median_palette(source_palette, histogram):
-    colors = []
+def make_palette(source_palette, histogram):
+    color_counts = Counter()
     for index, count in histogram.items():
         if index != 0 and count:
-            colors.append((source_palette[index], count))
-    if not colors:
+            color_counts[sega_color(source_palette[index])] += count
+    if not color_counts:
         return [(0, 0, 0)] * 15
 
-    boxes = [colors]
-    while len(boxes) < 15:
-        candidates = []
-        for box_index, box in enumerate(boxes):
-            if len(box) < 2:
-                continue
-            ranges = [
-                max(item[0][channel] for item in box)
-                - min(item[0][channel] for item in box)
-                for channel in range(3)
-            ]
-            weight = sum(item[1] for item in box)
-            candidates.append((max(ranges) * weight, box_index, ranges.index(max(ranges))))
-        if not candidates:
-            break
-        _, box_index, channel = max(candidates)
-        box = sorted(boxes.pop(box_index), key=lambda item: item[0][channel])
-        halfway = (sum(item[1] for item in box) + 1) // 2
-        accumulated = 0
-        split_at = 1
-        for split_at, item in enumerate(box, start=1):
-            accumulated += item[1]
-            if accumulated >= halfway:
-                break
-        split_at = min(max(split_at, 1), len(box) - 1)
-        boxes.extend((box[:split_at], box[split_at:]))
+    colors = list(color_counts)
+    selected = [max(colors, key=color_counts.get)]
 
-    result = []
-    for box in boxes:
-        weight = sum(item[1] for item in box)
-        result.append(tuple(
-            (sum(color[channel] * count for color, count in box) + weight // 2) // weight
-            for channel in range(3)
-        ))
-    while len(result) < 15:
-        result.append(result[-1])
-    return result
+    def distance(first, second):
+        return sum((first[channel] - second[channel]) ** 2 for channel in range(3))
+
+    while len(selected) < min(15, len(colors)):
+        candidate = max(
+            (color for color in colors if color not in selected),
+            key=lambda color: sum(
+                count * max(
+                    0,
+                    min(distance(source, chosen) for chosen in selected)
+                    - distance(source, color),
+                )
+                for source, count in color_counts.items()
+            ),
+        )
+        selected.append(candidate)
+
+    while len(selected) < 15:
+        selected.append(selected[-1])
+    return selected
 
 
 def make_translation(source_palette, colors):
@@ -188,7 +195,7 @@ def make_translation(source_palette, colors):
     for source_index in range(1, 256):
         rgb = source_palette[source_index]
         translated[source_index] = min(
-            range(15),
+            range(len(colors)),
             key=lambda index: sum(
                 (rgb[channel] - colors[index][channel]) ** 2 for channel in range(3)
             ),
@@ -203,28 +210,19 @@ def write_chunk(output, chunk_type, data):
     output.write(struct.pack(">I", zlib.crc32(chunk_type + data) & 0xFFFFFFFF))
 
 
-def pack_4bpp(row):
-    packed = bytearray((len(row) + 1) // 2)
-    for index in range(0, len(row), 2):
-        high = row[index] & 0x0F
-        low = row[index + 1] & 0x0F if index + 1 < len(row) else 0
-        packed[index // 2] = (high << 4) | low
-    return packed
-
-
 def write_indexed_png(path, width, height, rows, palette):
     with path.open("wb") as output:
         output.write(b"\x89PNG\r\n\x1a\n")
         write_chunk(
             output,
             b"IHDR",
-            struct.pack(">IIBBBBB", width, height, 4, 3, 0, 0, 0),
+            struct.pack(">IIBBBBB", width, height, 8, 3, 0, 0, 0),
         )
         write_chunk(output, b"PLTE", bytes(component for color in palette for component in color))
         write_chunk(output, b"tRNS", b"\x00")
         compressor = zlib.compressobj(9)
         for row in rows:
-            compressed = compressor.compress(b"\x00" + pack_4bpp(row))
+            compressed = compressor.compress(b"\x00" + bytes(row))
             if compressed:
                 write_chunk(output, b"IDAT", compressed)
         compressed = compressor.flush()
@@ -239,6 +237,7 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
         read_sprite_set(sprites_dir / f"{name}.ggs") for name in names
     ]
     sprites = sprite_sets[0] + sprite_sets[1]
+    source_palette = read_palette(palette_script)
 
     active_screens = [index for index, screen in enumerate(screens) if screen is not None]
     if not active_screens:
@@ -249,7 +248,7 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
     map_height = map_height_screens * SCREEN_ROWS
     pixel_width = map_width * 24
     pixel_height = map_height * 24
-    pixels = bytearray(pixel_width * pixel_height)
+    map_tile_ids = [0] * (map_width * map_height)
     blank_tile = bytes(SPRITE_PIXELS)
     unique_tiles = [blank_tile]
     tile_ids = {blank_tile: 0}
@@ -290,26 +289,73 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
 
             map_x = screen_x + cell % SCREEN_COLUMNS
             map_y = screen_y + cell // SCREEN_COLUMNS
-            x_offset = map_x * 24
-            y_offset = map_y * 24
-            for row in range(24):
-                start = (y_offset + row) * pixel_width + x_offset
-                pixels[start:start + 24] = composite[row * 24:(row + 1) * 24]
+            map_tile_ids[map_y * map_width + map_x] = tile_id
 
-    source_palette = read_palette(palette_script)
-    histogram = Counter(pixels)
-    colors = median_palette(source_palette, histogram)
-    translation = make_translation(source_palette, colors)
-    output_palette = [(0, 0, 0)] + colors
+    tile_groups = []
+    palette_histograms = {0: Counter(), 2: Counter()}
+    tile_usage = Counter(map_tile_ids)
+    for tile_id, tile in enumerate(unique_tiles):
+        groups = []
+        for tile_y in range(0, 24, 8):
+            for tile_x in range(0, 24, 8):
+                tile_pixels = [
+                    tile[(tile_y + row) * 24 + tile_x + column]
+                    for row in range(8)
+                    for column in range(8)
+                ]
+                group = 2 if any(
+                    color and is_accent_color(source_palette[color])
+                    for color in tile_pixels
+                ) else 0
+                groups.append(group)
+                if tile_usage[tile_id]:
+                    histogram = Counter(color for color in tile_pixels if color)
+                    for color, count in histogram.items():
+                        palette_histograms[group][color] += count * tile_usage[tile_id]
+        tile_groups.append(groups)
+
+    palettes = {
+        group: make_palette(source_palette, histogram)
+        for group, histogram in palette_histograms.items()
+    }
+    translations = {
+        group: make_translation(source_palette, palette)
+        for group, palette in palettes.items()
+    }
+    palette0 = [(0, 0, 0)] + palettes[0]
+    palette2 = [(0, 0, 0)] + palettes[2]
+    png_palette = palette0 + [(0, 0, 0)] * 16 + palette2 + [(0, 0, 0)] * 16
+
+    indexed_tiles = []
+    for tile, groups in zip(unique_tiles, tile_groups):
+        indexed = bytearray(SPRITE_PIXELS)
+        for tile_y in range(0, 24, 8):
+            for tile_x in range(0, 24, 8):
+                group = groups[(tile_y // 8) * 3 + tile_x // 8]
+                translation = translations[group]
+                for row in range(8):
+                    for column in range(8):
+                        offset = (tile_y + row) * 24 + tile_x + column
+                        indexed[offset] = group * 16 + translation[tile[offset]]
+        indexed_tiles.append(bytes(indexed))
+
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    map_pixels = bytearray(pixels).translate(translation)
     map_path = output_dir / "level1_map.png"
-    map_rows = (
-        map_pixels[row * pixel_width:(row + 1) * pixel_width]
-        for row in range(pixel_height)
-    )
-    write_indexed_png(map_path, pixel_width, pixel_height, map_rows, output_palette)
+
+    def map_scanlines():
+        for map_y in range(map_height):
+            for pixel_y in range(24):
+                row = bytearray(pixel_width)
+                for map_x in range(map_width):
+                    tile_id = map_tile_ids[map_y * map_width + map_x]
+                    tile = indexed_tiles[tile_id]
+                    start = map_x * 24
+                    tile_start = pixel_y * 24
+                    row[start:start + 24] = tile[tile_start:tile_start + 24]
+                yield row
+
+    write_indexed_png(map_path, pixel_width, pixel_height, map_scanlines(), png_palette)
 
     atlas_rows = math.ceil(len(unique_tiles) / ATLAS_COLUMNS)
     atlas_width = ATLAS_COLUMNS * 24
@@ -323,20 +369,31 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
                     tile_id = tile_row * ATLAS_COLUMNS + tile_column
                     if tile_id >= len(unique_tiles):
                         break
-                    tile = unique_tiles[tile_id]
-                    source_start = pixel_row * 24
+                    tile = indexed_tiles[tile_id]
                     start = tile_column * 24
-                    row[start:start + 24] = tile[source_start:source_start + 24].translate(translation)
+                    source_start = pixel_row * 24
+                    row[start:start + 24] = tile[source_start:source_start + 24]
                 yield row
 
     tiles_path = output_dir / "level1_tiles.png"
-    write_indexed_png(tiles_path, atlas_width, atlas_height, atlas_scanlines(), output_palette)
+    write_indexed_png(tiles_path, atlas_width, atlas_height, atlas_scanlines(), png_palette)
+
+    palette0_path = output_dir / "level1_pal0.png"
+    palette2_path = output_dir / "level1_pal2.png"
+    write_indexed_png(palette0_path, 16, 1, [range(16)], palette0)
+    write_indexed_png(palette2_path, 16, 1, [range(16)], palette2)
 
     print(
         f"Converted {level_path.name}: {map_width_screens}x{map_height_screens} screens, "
         f"{map_width}x{map_height} map cells, {len(unique_tiles)} unique tiles"
     )
     print(f"Wrote {map_path} ({pixel_width}x{pixel_height}) and {tiles_path}")
+    for group, palette in ((0, palette0), (2, palette2)):
+        colors = " ".join(
+            f"{index}=#{color[0]:02X}{color[1]:02X}{color[2]:02X}"
+            for index, color in enumerate(palette)
+        )
+        print(f"PAL{group}: {colors}")
 
 
 def main():

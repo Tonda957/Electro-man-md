@@ -1,6 +1,7 @@
 SGDK_IMAGE ?= zerasul/sgdk:latest
 
-LEVEL_ASSETS = res/gfx/level1_map.png res/gfx/level1_tiles.png
+LEVEL_ASSETS = res/gfx/level1_map.png res/gfx/level1_tiles.png \
+	res/gfx/level1_pal0.png res/gfx/level1_pal2.png
 
 .PHONY: all assets clean
 

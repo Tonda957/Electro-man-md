@@ -7,7 +7,8 @@ int main(bool hardReset)
 
     VDP_setScreenWidth320();
     VDP_setScreenHeight224();
-    PAL_setPalette(PAL0, Level1Palette.data, DMA);
+    PAL_setPalette(PAL0, Level1Palette0.data, DMA);
+    PAL_setPalette(PAL2, Level1Palette2.data, DMA);
     VDP_loadTileSet(&Level1Tiles, 1, DMA);
 
     Map *levelMap = MAP_create(
