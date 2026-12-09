@@ -442,6 +442,21 @@ static bool playerTouchesObject(const u8* object)
         && playerBottom > objectTop;
 }
 
+static bool playerNearTeleport(const u8* object)
+{
+    const s16 playerLeft = playerX + PLAYER_COLLISION_X;
+    const s16 playerTop = playerY + PLAYER_COLLISION_Y;
+    const s16 playerRight = playerLeft + PLAYER_COLLISION_WIDTH;
+    const s16 playerBottom = playerTop + PLAYER_COLLISION_HEIGHT;
+    const s16 objectLeft = getObjectWorldX(object) - 16;
+    const s16 objectTop = getObjectWorldY(object) - 16;
+
+    return playerLeft < objectLeft + COLLISION_CELL_SIZE + 32
+        && playerRight > objectLeft
+        && playerTop < objectTop + COLLISION_CELL_SIZE + 32
+        && playerBottom > objectTop;
+}
+
 static void removeVisibleObject(u16 objectIndex)
 {
     u8 index;
@@ -480,7 +495,7 @@ static void updateDiskCounter(void)
     VDP_drawText(messages[collectedDiskCount], 1, 1);
 }
 
-static void interactWithLevel(u16 screenNumber, bool downPressed)
+static void interactWithLevel(u16 screenNumber, bool downHeld)
 {
     u16 objectIndex;
 
@@ -501,7 +516,7 @@ static void interactWithLevel(u16 screenNumber, bool downPressed)
         updateDiskCounter();
     }
 
-    if (!downPressed || !playerOnGround)
+    if (!downHeld)
         return;
 
     for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
@@ -509,12 +524,12 @@ static void interactWithLevel(u16 screenNumber, bool downPressed)
         const u8* object = getLevelObject(objectIndex);
 
         if (getObjectScreen(object) != screenNumber
-            || collectedObjects[objectIndex]
-            || !playerTouchesObject(object))
+            || collectedObjects[objectIndex])
             continue;
 
         if (getObjectType(object) == OBJECT_TYPE_TELEPORT
-            && object[5] != 0xFF)
+            && object[5] != 0xFF
+            && playerNearTeleport(object))
         {
             const u32 targetX =
                 (u32)(object[5] % 16) * LEVEL_SCREEN_WIDTH
@@ -535,6 +550,8 @@ static void interactWithLevel(u16 screenNumber, bool downPressed)
 
         if (getObjectType(object) == OBJECT_TYPE_EXIT)
         {
+            if (!playerOnGround || !playerTouchesObject(object))
+                continue;
             if (collectedDiskCount == 3)
             {
                 levelComplete = TRUE;
@@ -595,8 +612,7 @@ int main(bool hardReset)
         const u16 jumpButtons = BUTTON_A | BUTTON_C;
         const bool jumpPressed =
             (joy & jumpButtons) && !(previousJoy & jumpButtons);
-        const bool downPressed =
-            (joy & BUTTON_DOWN) && !(previousJoy & BUTTON_DOWN);
+        const bool downHeld = (joy & BUTTON_DOWN) != 0;
         const s16 horizontalInput =
             levelComplete ? 0
             : ((joy & BUTTON_LEFT) ? -2 : ((joy & BUTTON_RIGHT) ? 2 : 0));
@@ -608,7 +624,7 @@ int main(bool hardReset)
         if (!levelComplete)
         {
             updatePlayer(horizontalInput, jumpPressed);
-            interactWithLevel(getPlayerScreen(), downPressed);
+            interactWithLevel(getPlayerScreen(), downHeld);
             if ((joy & BUTTON_B) && !shotActive && shotCooldown == 0)
                 startShot();
         }
