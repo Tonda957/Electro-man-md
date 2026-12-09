@@ -19,6 +19,16 @@ SPRITE_PIXELS = 24 * 24
 SPRITE_RECORD_SIZE = 8 + 288 + 48 + 32 + 32 + 32 + 48
 ATLAS_COLUMNS = 16
 ROBOT_DETAIL_VGA_INDICES = (15, 78, 39, 136, 140)
+HERO_ANIMATIONS = (
+    ((0, 1),),
+    ((2, 3),),
+    tuple((4, frame) for frame in range(5, 15)),
+    tuple((15, frame) for frame in range(16, 26)),
+    ((4, 8),),
+    ((15, 19),),
+    ((0, 1),),
+    ((2, 3),),
+)
 
 
 def sega_color(color):
@@ -156,6 +166,148 @@ def read_sprite_set(path):
                 pixel_index += 1
         sprites.append(bytes(pixels))
     return sprites
+
+
+def read_sprite_metadata(path):
+    data = path.read_bytes()
+    status_start = 32 + 16 + 32 + 16
+    status_table = data[status_start:status_start + 512]
+    bbox_table = data[status_start + 512:status_start + 512 + 256]
+    if len(status_table) != 512 or len(bbox_table) != 256:
+        raise ValueError(f"Sprite metadata is truncated: {path}")
+
+    return [
+        (
+            status_table[index * 8],
+            status_table[index * 8 + 1] & 0x1F,
+            tuple(bbox_table[index * 4 + offset] & 0x7F for offset in range(4)),
+        )
+        for index in range(SPRITES_PER_SET)
+    ]
+
+
+def create_hero_assets(sprites_dir, source_palette, output_dir):
+    hero_sprites = read_sprite_set(sprites_dir / "hero.ggs")
+    histogram = Counter()
+    for animation in HERO_ANIMATIONS:
+        for top, bottom in animation:
+            for sprite_id in (top, bottom):
+                sprite = hero_sprites[sprite_id]
+                if sprite is None:
+                    raise ValueError(f"Hero animation references missing sprite {sprite_id}")
+                histogram.update(color for color in sprite if color)
+
+    blue_white_palette = []
+    for red, green, blue in source_palette:
+        brightness = (red + green + blue) // 3
+        if max(red, green, blue) - min(red, green, blue) <= 8 and 0 < brightness < 192:
+            if brightness < 32:
+                blue_white_palette.append((0, 0, 32))
+            elif brightness < 80:
+                blue_white_palette.append((0, 0, 64))
+            elif brightness < 112:
+                blue_white_palette.append((0, 0, 96))
+            elif brightness < 144:
+                blue_white_palette.append((0, 32, 128))
+            else:
+                blue_white_palette.append((0, 64, 160))
+        else:
+            blue_white_palette.append((red, green, blue))
+
+    hero_colors = make_palette(blue_white_palette, histogram)
+    translation = make_translation(blue_white_palette, hero_colors)
+    palette = [(0, 0, 0)] + hero_colors
+    frame_count = max(len(animation) for animation in HERO_ANIMATIONS)
+    rows = []
+
+    for animation in HERO_ANIMATIONS:
+        for y in range(48):
+            row = bytearray(frame_count * 24)
+            for frame_index, (top, bottom) in enumerate(animation):
+                sprite_id = top if y < 24 else bottom
+                source_y = y % 24
+                sprite = hero_sprites[sprite_id]
+                for x in range(24):
+                    source_color = sprite[source_y * 24 + x]
+                    row[frame_index * 24 + x] = translation[source_color]
+            rows.append(row)
+
+    hero_path = output_dir / "jacek.png"
+    write_indexed_png(hero_path, frame_count * 24, len(HERO_ANIMATIONS) * 48, rows, palette)
+    palette_path = output_dir / "jacek_pal1.png"
+    write_indexed_png(palette_path, 16, 1, [range(16)], palette)
+
+    shot_color = max(range(1, 16), key=lambda index: sum(palette[index]))
+    shot_rows = [bytearray(8) for _ in range(8)]
+    for y in range(2, 6):
+        for x in range(1, 7):
+            shot_rows[y][x] = shot_color
+    for x in range(2, 6):
+        shot_rows[1][x] = shot_color
+        shot_rows[6][x] = shot_color
+    shot_path = output_dir / "jacek_shot.png"
+    write_indexed_png(shot_path, 8, 8, shot_rows, palette)
+    return hero_path, palette_path, shot_path
+
+
+def create_collision_map(level_path, sprites_dir, output_dir):
+    names, _, screens = read_level(level_path)
+    metadata = []
+    for name in names:
+        metadata.extend(read_sprite_metadata(sprites_dir / f"{name}.ggs"))
+
+    active_screens = [index for index, screen in enumerate(screens) if screen is not None]
+    map_width = (max(index % 16 for index in active_screens) + 1) * SCREEN_COLUMNS
+    map_height = (max(index // 16 for index in active_screens) + 1) * SCREEN_ROWS
+    grid = bytearray(map_width * map_height * 2)
+    shapes = []
+    shape_ids = {}
+
+    for screen_number, planes in enumerate(screens):
+        if planes is None:
+            continue
+        screen_x = (screen_number % 16) * SCREEN_COLUMNS
+        screen_y = (screen_number // 16) * SCREEN_ROWS
+        for cell in range(SCREEN_COLUMNS * SCREEN_ROWS):
+            cell_shapes = []
+            for plane in planes:
+                if plane is None:
+                    continue
+                sprite_id = plane[cell]
+                if sprite_id == 0:
+                    continue
+                flags, action, bbox = metadata[sprite_id]
+                if flags != 0x80 or action != 0:
+                    continue
+                left, right, top, bottom = bbox
+                if left >= right or top >= bottom:
+                    continue
+                shape_id = shape_ids.get(bbox)
+                if shape_id is None:
+                    shape_id = len(shapes) + 1
+                    if shape_id > 255:
+                        raise ValueError("Too many distinct Level 1 collision shapes")
+                    shape_ids[bbox] = shape_id
+                    shapes.append(bbox)
+                if shape_id not in cell_shapes:
+                    cell_shapes.append(shape_id)
+
+            if len(cell_shapes) > 2:
+                raise ValueError(
+                    f"More than two collision shapes in screen {screen_number}, "
+                    f"cell {cell}"
+                )
+            map_x = screen_x + cell % SCREEN_COLUMNS
+            map_y = screen_y + cell // SCREEN_COLUMNS
+            offset = (map_y * map_width + map_x) * 2
+            for index, shape_id in enumerate(cell_shapes):
+                grid[offset + index] = shape_id
+
+    header = struct.pack("<HHH", map_width, map_height, len(shapes))
+    shape_data = bytes(component for shape in shapes for component in shape)
+    collision_path = output_dir / "level1_collision.bin"
+    collision_path.write_bytes(header + shape_data + grid)
+    return collision_path
 
 
 def make_palette(source_palette, histogram, required_indices=()):
@@ -432,6 +584,10 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
     palette2_path = output_dir / "level1_pal2.png"
     write_indexed_png(palette0_path, 16, 1, [range(16)], palette0)
     write_indexed_png(palette2_path, 16, 1, [range(16)], palette2)
+    hero_path, hero_palette_path, shot_path = create_hero_assets(
+        sprites_dir, source_palette, output_dir
+    )
+    collision_path = create_collision_map(level_path, sprites_dir, output_dir)
 
     print(
         f"Converted {level_path.name}: {map_width_screens}x{map_height_screens} screens, "
@@ -444,6 +600,8 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
             for index, color in enumerate(palette)
         )
         print(f"PAL{group}: {colors}")
+    print(f"Wrote {hero_path}, {hero_palette_path}, and {shot_path}")
+    print(f"Wrote {collision_path} ({collision_path.stat().st_size} bytes)")
 
 
 def main():
