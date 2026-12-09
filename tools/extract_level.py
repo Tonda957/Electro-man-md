@@ -13,6 +13,10 @@ import zlib
 
 SCREEN_COLUMNS = 13
 SCREEN_ROWS = 8
+SCREEN_PIXEL_WIDTH = 320
+SCREEN_PIXEL_HEIGHT = 224
+SCREEN_OFFSET_X = 8
+SCREEN_OFFSET_Y = 16
 SCREEN_COUNT = 256
 SPRITES_PER_SET = 64
 SPRITE_PIXELS = 24 * 24
@@ -180,10 +184,161 @@ def read_sprite_metadata(path):
         (
             status_table[index * 8],
             status_table[index * 8 + 1] & 0x1F,
+            status_table[index * 8 + 2],
+            status_table[index * 8 + 3],
             tuple(bbox_table[index * 4 + offset] & 0x7F for offset in range(4)),
         )
         for index in range(SPRITES_PER_SET)
     ]
+
+
+def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
+    names, _, screens = read_level(level_path)
+    sprite_sets = [read_sprite_set(sprites_dir / f"{name}.ggs") for name in names]
+    metadata = []
+    for name in names:
+        metadata.extend(read_sprite_metadata(sprites_dir / f"{name}.ggs"))
+
+    objects = []
+    seen_objects = set()
+
+    def add_object(object_type, screen, x, y, sprite_id):
+        obj = (object_type, screen, x, y, sprite_id)
+        object_key = obj[:4]
+        if object_key not in seen_objects:
+            objects.append(obj)
+            seen_objects.add(object_key)
+
+    for screen_number, planes in enumerate(screens):
+        if planes is None:
+            continue
+        for layer in planes:
+            if layer is None:
+                continue
+            for cell, sprite_id in enumerate(layer):
+                if sprite_id == 0:
+                    continue
+                flags, action, param, touch, _ = metadata[sprite_id]
+                if not (flags & 0x80) or (flags == 0x80 and action == 0):
+                    continue
+                if action == 13:
+                    add_object(2, screen_number, cell % SCREEN_COLUMNS,
+                               cell // SCREEN_COLUMNS, sprite_id)
+                    if param == 1:
+                        last_frame = sprite_id
+                        while last_frame < len(metadata) - 1:
+                            if metadata[last_frame][0] & 0x02:
+                                break
+                            last_frame += 1
+                        extra_sprite = last_frame + 1
+                        if extra_sprite >= len(metadata):
+                            raise ValueError(
+                                f"Teleport sprite {sprite_id} has no extra frame"
+                            )
+                        if cell // SCREEN_COLUMNS == 0:
+                            raise ValueError(
+                                f"Teleport sprite {sprite_id} has no room above"
+                            )
+                        add_object(
+                            0,
+                            screen_number,
+                            cell % SCREEN_COLUMNS,
+                            cell // SCREEN_COLUMNS - 1,
+                            extra_sprite,
+                        )
+                elif action == 15:
+                    add_object(6, screen_number, cell % SCREEN_COLUMNS,
+                               cell // SCREEN_COLUMNS, sprite_id)
+                elif flags & 0x40 and touch == 5:
+                    add_object(5, screen_number, cell % SCREEN_COLUMNS,
+                               cell // SCREEN_COLUMNS, sprite_id)
+
+    if not objects:
+        raise ValueError(f"No teleports, disks, or exits found in {level_path}")
+    if len(objects) > 255:
+        raise ValueError(f"Too many interactive objects in {level_path}")
+    disk_count = sum(obj[0] == 5 for obj in objects)
+    if disk_count != 3:
+        raise ValueError(
+            f"Expected 3 disks in {level_path}, found {disk_count}"
+        )
+    room_counts = Counter(obj[1] for obj in objects)
+    if max(room_counts.values()) > 32:
+        raise ValueError(f"Too many interactive objects in one room: {level_path}")
+
+    teleports = [obj for obj in objects if obj[0] == 2]
+    records = []
+    for touch, screen, x, y, sprite_id in objects:
+        target = (0xFF, 0xFF, 0xFF)
+        if touch == 2:
+            for row_offset in range(16):
+                target_screen = (screen - row_offset * 16) % SCREEN_COUNT
+                y_limit = y if row_offset == 0 else SCREEN_ROWS
+                candidates = [
+                    obj for obj in teleports
+                    if obj[1] == target_screen and obj[2] == x
+                    and 0 < obj[3] < y_limit
+                ]
+                if candidates:
+                    candidate = max(candidates, key=lambda obj: obj[3])
+                    target = (target_screen, candidate[2], candidate[3])
+                    break
+            if target[0] == 0xFF:
+                candidates = [
+                    obj for obj in teleports
+                    if obj[1] == screen and obj[2] == x and obj[3] > y
+                ]
+                if candidates:
+                    candidate = min(candidates, key=lambda obj: obj[3])
+                    target = (screen, candidate[2], candidate[3])
+
+        records.append((touch, screen, x, y, sprite_id, *target))
+
+    sprite_ids = sorted({obj[4] for obj in objects})
+    histogram = Counter()
+    for sprite_id in sprite_ids:
+        sprite = sprite_sets[sprite_id // SPRITES_PER_SET][sprite_id % SPRITES_PER_SET]
+        if sprite is None:
+            raise ValueError(f"Interactive object references missing sprite {sprite_id}")
+        histogram.update(color for color in sprite if color)
+
+    colors = make_palette(source_palette, histogram)
+    translation = make_translation(source_palette, colors)
+    palette = [(0, 0, 0)] + colors
+    object_frames = {
+        sprite_id: frame for frame, sprite_id in enumerate(sprite_ids)
+    }
+
+    def object_rows():
+        for y in range(24):
+            row = bytearray(len(sprite_ids) * 24)
+            for frame, sprite_id in enumerate(sprite_ids):
+                sprite = sprite_sets[sprite_id // SPRITES_PER_SET][sprite_id % SPRITES_PER_SET]
+                for x in range(24):
+                    color = sprite[y * 24 + x]
+                    row[frame * 24 + x] = translation[color] if color else 0
+            yield row
+
+    object_path = output_dir / "level1_objects.png"
+    palette_path = output_dir / "level1_objects_pal3.png"
+    data_path = output_dir / "level1_objects.bin"
+    write_indexed_png(
+        object_path, len(sprite_ids) * 24, 24, object_rows(), palette
+    )
+    write_indexed_png(palette_path, 16, 1, [range(16)], palette)
+    data_path.write_bytes(
+        struct.pack("<H", len(records))
+        + b"".join(
+            struct.pack(
+                "<8B",
+                *record[:4],
+                object_frames[record[4]],
+                *record[5:],
+            )
+            for record in records
+        )
+    )
+    return object_path, palette_path, data_path, object_frames
 
 
 def create_hero_assets(sprites_dir, source_palette, output_dir):
@@ -276,7 +431,7 @@ def create_collision_map(level_path, sprites_dir, output_dir):
                 sprite_id = plane[cell]
                 if sprite_id == 0:
                     continue
-                flags, action, bbox = metadata[sprite_id]
+                flags, action, _, _, bbox = metadata[sprite_id]
                 if flags != 0x80 or action != 0:
                     continue
                 left, right, top, bottom = bbox
@@ -410,6 +565,10 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
     ]
     sprites = sprite_sets[0] + sprite_sets[1]
     source_palette = read_palette(palette_script)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    object_path, object_palette_path, object_data_path, object_frames = (
+        create_level_objects(level_path, sprites_dir, source_palette, output_dir)
+    )
 
     active_screens = [index for index, screen in enumerate(screens) if screen is not None]
     if not active_screens:
@@ -418,8 +577,8 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
     map_height_screens = max(index // 16 for index in active_screens) + 1
     map_width = map_width_screens * SCREEN_COLUMNS
     map_height = map_height_screens * SCREEN_ROWS
-    pixel_width = map_width * 24
-    pixel_height = map_height * 24
+    pixel_width = map_width_screens * SCREEN_PIXEL_WIDTH
+    pixel_height = map_height_screens * SCREEN_PIXEL_HEIGHT
     map_tile_ids = [0] * (map_width * map_height)
     blank_tile = bytes(SPRITE_PIXELS)
     unique_tiles = [blank_tile]
@@ -440,6 +599,8 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
                 image = bytearray(SPRITE_PIXELS)
                 for sprite_id in layer_ids:
                     if sprite_id == 0:
+                        continue
+                    if sprite_id in object_frames:
                         continue
                     if sprite_id >= len(sprites) or sprites[sprite_id] is None:
                         raise ValueError(
@@ -529,33 +690,40 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
     png_palette = palette0 + [(0, 0, 0)] * 16 + palette2 + [(0, 0, 0)] * 16
 
     indexed_tiles = []
-    for tile, groups in zip(unique_tiles, tile_groups):
+    for tile_index, (tile, groups) in enumerate(zip(unique_tiles, tile_groups)):
         indexed = bytearray(SPRITE_PIXELS)
-        for tile_y in range(0, 24, 8):
-            for tile_x in range(0, 24, 8):
-                group = groups[(tile_y // 8) * 3 + tile_x // 8]
-                translation = translations[group]
-                for row in range(8):
-                    for column in range(8):
-                        offset = (tile_y + row) * 24 + tile_x + column
-                        indexed[offset] = group * 16 + translation[tile[offset]]
+        if tile_index == 0:
+            indexed[:] = bytes([1]) * SPRITE_PIXELS
+        else:
+            for tile_y in range(0, 24, 8):
+                for tile_x in range(0, 24, 8):
+                    group = groups[(tile_y // 8) * 3 + tile_x // 8]
+                    translation = translations[group]
+                    for row in range(8):
+                        for column in range(8):
+                            offset = (tile_y + row) * 24 + tile_x + column
+                            indexed[offset] = group * 16 + translation[tile[offset]]
         indexed_tiles.append(bytes(indexed))
-
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     map_path = output_dir / "level1_map.png"
 
     def map_scanlines():
-        for map_y in range(map_height):
-            for pixel_y in range(24):
-                row = bytearray(pixel_width)
-                for map_x in range(map_width):
-                    tile_id = map_tile_ids[map_y * map_width + map_x]
-                    tile = indexed_tiles[tile_id]
-                    start = map_x * 24
-                    tile_start = pixel_y * 24
-                    row[start:start + 24] = tile[tile_start:tile_start + 24]
-                yield row
+        for pixel_y in range(pixel_height):
+            row = bytearray(pixel_width)
+            room_y = pixel_y // SCREEN_PIXEL_HEIGHT
+            local_y = pixel_y % SCREEN_PIXEL_HEIGHT - SCREEN_OFFSET_Y
+            if 0 <= local_y < SCREEN_ROWS * 24:
+                cell_y = room_y * SCREEN_ROWS + local_y // 24
+                tile_y = (local_y % 24) * 24
+                for room_x in range(map_width_screens):
+                    screen_start = room_x * SCREEN_PIXEL_WIDTH + SCREEN_OFFSET_X
+                    for cell_x in range(SCREEN_COLUMNS):
+                        map_x = room_x * SCREEN_COLUMNS + cell_x
+                        tile_id = map_tile_ids[cell_y * map_width + map_x]
+                        tile = indexed_tiles[tile_id]
+                        start = screen_start + cell_x * 24
+                        row[start:start + 24] = tile[tile_y:tile_y + 24]
+            yield row
 
     write_indexed_png(map_path, pixel_width, pixel_height, map_scanlines(), png_palette)
 
@@ -602,6 +770,9 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
         print(f"PAL{group}: {colors}")
     print(f"Wrote {hero_path}, {hero_palette_path}, and {shot_path}")
     print(f"Wrote {collision_path} ({collision_path.stat().st_size} bytes)")
+    print(
+        f"Wrote {object_path}, {object_palette_path}, and {object_data_path}"
+    )
 
 
 def main():

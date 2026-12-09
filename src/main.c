@@ -9,6 +9,18 @@
 #define PLAYER_COLLISION_WIDTH 8
 #define PLAYER_COLLISION_HEIGHT 42
 #define SHOT_SIZE 8
+#define LEVEL_SCREEN_COLUMNS 13
+#define LEVEL_SCREEN_ROWS 8
+#define LEVEL_SCREEN_WIDTH 320
+#define LEVEL_SCREEN_HEIGHT 224
+#define LEVEL_SCREEN_OFFSET_X 8
+#define LEVEL_SCREEN_OFFSET_Y 16
+#define MAX_LEVEL_OBJECTS 255
+#define MAX_SCREEN_OBJECTS 32
+#define OBJECT_RECORD_SIZE 8
+#define OBJECT_TYPE_TELEPORT 2
+#define OBJECT_TYPE_DISK 5
+#define OBJECT_TYPE_EXIT 6
 
 enum
 {
@@ -29,6 +41,11 @@ static u16 collisionHeight;
 static u16 collisionShapeCount;
 static u32 worldWidth;
 static u32 worldHeight;
+static const u8* levelObjects;
+static u16 levelObjectCount;
+static bool collectedObjects[MAX_LEVEL_OBJECTS];
+static u8 collectedDiskCount;
+static bool levelComplete;
 
 static s16 playerX = 12;
 static s16 playerY = 0;
@@ -47,6 +64,10 @@ static s16 shotX;
 static s16 shotY;
 static s16 shotVelocityX;
 static u8 shotCooldown;
+static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
+static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
+static u8 visibleObjectCount;
+static u16 visibleScreen = 0xFFFF;
 
 static u16 readLittleEndian16(const u8* data)
 {
@@ -66,10 +87,55 @@ static bool loadCollisionData(void)
     collisionShapes = data + 6;
     collisionGrid = collisionShapes + collisionShapeCount * 4;
 
-    worldWidth = (u32)Level1Map.w * 128;
-    worldHeight = (u32)Level1Map.h * 128;
-    return collisionWidth == worldWidth / COLLISION_CELL_SIZE
-        && collisionHeight == worldHeight / COLLISION_CELL_SIZE;
+    if (collisionWidth == 0 || collisionHeight == 0
+        || collisionWidth % LEVEL_SCREEN_COLUMNS != 0
+        || collisionHeight % LEVEL_SCREEN_ROWS != 0)
+        return FALSE;
+
+    worldWidth = (u32)(collisionWidth / LEVEL_SCREEN_COLUMNS)
+        * LEVEL_SCREEN_WIDTH;
+    worldHeight = (u32)(collisionHeight / LEVEL_SCREEN_ROWS)
+        * LEVEL_SCREEN_HEIGHT;
+    return collisionShapeCount > 0;
+}
+
+static bool loadLevelObjects(void)
+{
+    levelObjects = Level1ObjectData;
+    if (levelObjects == NULL)
+        return FALSE;
+
+    levelObjectCount = readLittleEndian16(levelObjects);
+    return levelObjectCount <= MAX_LEVEL_OBJECTS;
+}
+
+static const u8* getLevelObject(u16 objectIndex)
+{
+    return levelObjects + 2 + (u32)objectIndex * OBJECT_RECORD_SIZE;
+}
+
+static u8 getObjectType(const u8* object)
+{
+    return object[0];
+}
+
+static u8 getObjectScreen(const u8* object)
+{
+    return object[1];
+}
+
+static u32 getObjectWorldX(const u8* object)
+{
+    return (u32)(getObjectScreen(object) % 16) * LEVEL_SCREEN_WIDTH
+        + (u32)object[2] * COLLISION_CELL_SIZE
+        + LEVEL_SCREEN_OFFSET_X;
+}
+
+static u32 getObjectWorldY(const u8* object)
+{
+    return (u32)(getObjectScreen(object) / 16) * LEVEL_SCREEN_HEIGHT
+        + (u32)object[3] * COLLISION_CELL_SIZE
+        + LEVEL_SCREEN_OFFSET_Y;
 }
 
 static bool rectangleHitsSolid(
@@ -85,49 +151,77 @@ static bool rectangleHitsSolid(
     const s16 top = y + offsetY;
     const s16 right = left + width;
     const s16 bottom = top + height;
-    s16 cellX;
-    s16 cellY;
+    s16 roomColumn;
+    s16 roomRow;
 
     if (left < 0 || top < 0
         || (u32)right > worldWidth || (u32)bottom > worldHeight)
         return TRUE;
 
-    for (cellY = top / COLLISION_CELL_SIZE;
-         cellY <= (bottom - 1) / COLLISION_CELL_SIZE;
-         cellY++)
+    for (roomRow = top / LEVEL_SCREEN_HEIGHT;
+         roomRow <= (bottom - 1) / LEVEL_SCREEN_HEIGHT;
+         roomRow++)
     {
-        for (cellX = left / COLLISION_CELL_SIZE;
-             cellX <= (right - 1) / COLLISION_CELL_SIZE;
-             cellX++)
+        s16 cellY;
+
+        for (cellY = 0; cellY < LEVEL_SCREEN_ROWS; cellY++)
         {
-            const u32 cellOffset =
-                ((u32)cellY * collisionWidth + cellX) * 2;
-            u8 slot;
+            const s16 cellTop =
+                roomRow * LEVEL_SCREEN_HEIGHT + LEVEL_SCREEN_OFFSET_Y
+                + cellY * COLLISION_CELL_SIZE;
 
-            for (slot = 0; slot < 2; slot++)
+            if (top >= cellTop + COLLISION_CELL_SIZE || bottom <= cellTop)
+                continue;
+
+            for (roomColumn = left / LEVEL_SCREEN_WIDTH;
+                 roomColumn <= (right - 1) / LEVEL_SCREEN_WIDTH;
+                 roomColumn++)
             {
-                const u8 shapeId = collisionGrid[cellOffset + slot];
-                const u8* shape;
-                s16 solidLeft;
-                s16 solidTop;
-                s16 solidRight;
-                s16 solidBottom;
+                s16 cellX;
 
-                if (shapeId == 0)
-                    continue;
+                for (cellX = 0; cellX < LEVEL_SCREEN_COLUMNS; cellX++)
+                {
+                    const s16 cellLeft =
+                        roomColumn * LEVEL_SCREEN_WIDTH + LEVEL_SCREEN_OFFSET_X
+                        + cellX * COLLISION_CELL_SIZE;
+                    const s16 cellRight = cellLeft + COLLISION_CELL_SIZE;
+                    const u32 mapCellX =
+                        (u32)roomColumn * LEVEL_SCREEN_COLUMNS + cellX;
+                    const u32 mapCellY =
+                        (u32)roomRow * LEVEL_SCREEN_ROWS + cellY;
+                    const u32 cellOffset =
+                        (mapCellY * collisionWidth + mapCellX) * 2;
+                    u8 slot;
 
-                if (shapeId > collisionShapeCount)
-                    return TRUE;
+                    if (left >= cellRight || right <= cellLeft)
+                        continue;
 
-                shape = collisionShapes + ((shapeId - 1) * 4);
-                solidLeft = cellX * COLLISION_CELL_SIZE + shape[0];
-                solidRight = cellX * COLLISION_CELL_SIZE + shape[1];
-                solidTop = cellY * COLLISION_CELL_SIZE + shape[2];
-                solidBottom = cellY * COLLISION_CELL_SIZE + shape[3];
+                    for (slot = 0; slot < 2; slot++)
+                    {
+                        const u8 shapeId = collisionGrid[cellOffset + slot];
+                        const u8* shape;
+                        s16 solidLeft;
+                        s16 solidTop;
+                        s16 solidRight;
+                        s16 solidBottom;
 
-                if (left < solidRight && right > solidLeft
-                    && top < solidBottom && bottom > solidTop)
-                    return TRUE;
+                        if (shapeId == 0)
+                            continue;
+
+                        if (shapeId > collisionShapeCount)
+                            return TRUE;
+
+                        shape = collisionShapes + ((shapeId - 1) * 4);
+                        solidLeft = cellLeft + shape[0];
+                        solidRight = cellLeft + shape[1];
+                        solidTop = cellTop + shape[2];
+                        solidBottom = cellTop + shape[3];
+
+                        if (left < solidRight && right > solidLeft
+                            && top < solidBottom && bottom > solidTop)
+                            return TRUE;
+                    }
+                }
             }
         }
     }
@@ -284,16 +378,186 @@ static void showError(const char* message)
         SYS_doVBlankProcess();
 }
 
+static void releaseVisibleObjects(void)
+{
+    u8 index;
+
+    for (index = 0; index < visibleObjectCount; index++)
+    {
+        if (visibleObjectSprites[index] != NULL)
+            SPR_releaseSprite(visibleObjectSprites[index]);
+        visibleObjectSprites[index] = NULL;
+    }
+    visibleObjectCount = 0;
+}
+
+static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
+{
+    const u16 objectAttributes =
+        TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0);
+    u16 objectIndex;
+
+    if (screenNumber == visibleScreen)
+        return;
+
+    releaseVisibleObjects();
+    visibleScreen = screenNumber;
+    for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
+    {
+        const u8* object = getLevelObject(objectIndex);
+        Sprite* sprite;
+
+        if (getObjectScreen(object) != screenNumber
+            || collectedObjects[objectIndex])
+            continue;
+        if (visibleObjectCount >= MAX_SCREEN_OBJECTS)
+            showError("TOO MANY ROOM OBJECTS");
+
+        sprite = SPR_addSprite(
+            &Level1Objects,
+            getObjectWorldX(object) - cameraX,
+            getObjectWorldY(object) - cameraY,
+            objectAttributes);
+        if (sprite == NULL)
+            showError("OBJECT SPRITE ERROR");
+        SPR_setFrame(sprite, object[4]);
+        visibleObjectSprites[visibleObjectCount] = sprite;
+        visibleObjectIndices[visibleObjectCount] = objectIndex;
+        visibleObjectCount++;
+    }
+}
+
+static bool playerTouchesObject(const u8* object)
+{
+    const s16 playerLeft = playerX + PLAYER_COLLISION_X;
+    const s16 playerTop = playerY + PLAYER_COLLISION_Y;
+    const s16 playerRight = playerLeft + PLAYER_COLLISION_WIDTH;
+    const s16 playerBottom = playerTop + PLAYER_COLLISION_HEIGHT;
+    const s16 objectLeft = getObjectWorldX(object);
+    const s16 objectTop = getObjectWorldY(object);
+
+    return playerLeft < objectLeft + COLLISION_CELL_SIZE
+        && playerRight > objectLeft
+        && playerTop < objectTop + COLLISION_CELL_SIZE
+        && playerBottom > objectTop;
+}
+
+static void removeVisibleObject(u16 objectIndex)
+{
+    u8 index;
+
+    for (index = 0; index < visibleObjectCount; index++)
+    {
+        if (visibleObjectIndices[index] == objectIndex)
+        {
+            SPR_releaseSprite(visibleObjectSprites[index]);
+            visibleObjectSprites[index] = NULL;
+            break;
+        }
+    }
+}
+
+static u16 getPlayerScreen(void)
+{
+    u32 centerX = playerX + PLAYER_WIDTH / 2;
+    u32 centerY = playerY + PLAYER_HEIGHT / 2;
+    u32 screenColumn = centerX / LEVEL_SCREEN_WIDTH;
+    u32 screenRow = centerY / LEVEL_SCREEN_HEIGHT;
+
+    if (screenColumn > 15)
+        screenColumn = 15;
+    if (screenRow > 15)
+        screenRow = 15;
+    return screenRow * 16 + screenColumn;
+}
+
+static void updateDiskCounter(void)
+{
+    static const char* const messages[] = {
+        "DISKS 0/3", "DISKS 1/3", "DISKS 2/3", "DISKS 3/3"
+    };
+
+    VDP_drawText(messages[collectedDiskCount], 1, 1);
+}
+
+static void interactWithLevel(u16 screenNumber, bool downPressed)
+{
+    u16 objectIndex;
+
+    for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
+    {
+        const u8* object = getLevelObject(objectIndex);
+
+        if (getObjectScreen(object) != screenNumber
+            || collectedObjects[objectIndex]
+            || getObjectType(object) != OBJECT_TYPE_DISK
+            || !playerTouchesObject(object))
+            continue;
+
+        collectedObjects[objectIndex] = TRUE;
+        removeVisibleObject(objectIndex);
+        if (collectedDiskCount < 3)
+            collectedDiskCount++;
+        updateDiskCounter();
+    }
+
+    if (!downPressed || !playerOnGround)
+        return;
+
+    for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
+    {
+        const u8* object = getLevelObject(objectIndex);
+
+        if (getObjectScreen(object) != screenNumber
+            || collectedObjects[objectIndex]
+            || !playerTouchesObject(object))
+            continue;
+
+        if (getObjectType(object) == OBJECT_TYPE_TELEPORT
+            && object[5] != 0xFF)
+        {
+            const u32 targetX =
+                (u32)(object[5] % 16) * LEVEL_SCREEN_WIDTH
+                + LEVEL_SCREEN_OFFSET_X
+                + (u32)object[6] * COLLISION_CELL_SIZE;
+            const u32 targetY =
+                (u32)(object[5] / 16) * LEVEL_SCREEN_HEIGHT
+                + LEVEL_SCREEN_OFFSET_Y
+                + (u32)object[7] * COLLISION_CELL_SIZE;
+
+            playerX = targetX;
+            playerY = (targetY > PLAYER_HEIGHT)
+                ? targetY - PLAYER_HEIGHT : 0;
+            playerVelocityY = 0;
+            playerOnGround = FALSE;
+            return;
+        }
+
+        if (getObjectType(object) == OBJECT_TYPE_EXIT)
+        {
+            if (collectedDiskCount == 3)
+            {
+                levelComplete = TRUE;
+                VDP_drawText("LEVEL COMPLETE", 1, 2);
+            }
+            else
+            {
+                VDP_drawText("COLLECT ALL DISKS", 1, 2);
+            }
+            return;
+        }
+    }
+}
+
 int main(bool hardReset)
 {
     const u16 spriteAttributes =
         TILE_ATTR_FULL(PAL1, TRUE, FALSE, FALSE, 0);
     Map* levelMap;
-    u32 maxCameraX;
-    u32 maxCameraY;
     u32 cameraX = 0;
     u32 cameraY = 0;
     u16 previousJoy = 0;
+    u16 initialScreen;
 
     (void)hardReset;
 
@@ -302,17 +566,18 @@ int main(bool hardReset)
     PAL_setPalette(PAL0, Level1Palette0.data, DMA);
     PAL_setPalette(PAL1, JacekPalette.data, DMA);
     PAL_setPalette(PAL2, Level1Palette2.data, DMA);
+    PAL_setPalette(PAL3, Level1ObjectsPalette.data, DMA);
     VDP_loadTileSet(&Level1Tiles, 1, DMA);
 
     levelMap = MAP_create(
-        &Level1Map, BG_A, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, 1));
+        &Level1Map, BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, 1));
     if (levelMap == NULL)
         showError("LEVEL MAP ERROR");
     if (!loadCollisionData())
         showError("COLLISION DATA ERROR");
-
-    maxCameraX = (worldWidth > 320) ? worldWidth - 320 : 0;
-    maxCameraY = (worldHeight > 224) ? worldHeight - 224 : 0;
+    if (!loadLevelObjects())
+        showError("LEVEL OBJECT DATA ERROR");
+    VDP_drawText("DISKS 0/3", 1, 1);
 
     SPR_init();
     playerSprite = SPR_addSprite(
@@ -321,6 +586,8 @@ int main(bool hardReset)
         &JacekShot, -32, -32, spriteAttributes);
     if (playerSprite == NULL || shotSprite == NULL)
         showError("SPRITE MEMORY ERROR");
+    initialScreen = getPlayerScreen();
+    updateVisibleObjects(initialScreen, cameraX, cameraY);
 
     while (1)
     {
@@ -328,29 +595,32 @@ int main(bool hardReset)
         const u16 jumpButtons = BUTTON_A | BUTTON_C;
         const bool jumpPressed =
             (joy & jumpButtons) && !(previousJoy & jumpButtons);
+        const bool downPressed =
+            (joy & BUTTON_DOWN) && !(previousJoy & BUTTON_DOWN);
         const s16 horizontalInput =
-            (joy & BUTTON_LEFT) ? -2 : ((joy & BUTTON_RIGHT) ? 2 : 0);
+            levelComplete ? 0
+            : ((joy & BUTTON_LEFT) ? -2 : ((joy & BUTTON_RIGHT) ? 2 : 0));
         const bool moving = horizontalInput != 0;
         s16 playerScreenX;
         s16 playerScreenY;
 
         previousJoy = joy;
-        updatePlayer(horizontalInput, jumpPressed);
-        if ((joy & BUTTON_B) && !shotActive && shotCooldown == 0)
-            startShot();
+        if (!levelComplete)
+        {
+            updatePlayer(horizontalInput, jumpPressed);
+            interactWithLevel(getPlayerScreen(), downPressed);
+            if ((joy & BUTTON_B) && !shotActive && shotCooldown == 0)
+                startShot();
+        }
         updateShot();
         if (shootingTimer > 0)
             shootingTimer--;
         updatePlayerAnimation(moving);
 
-        cameraX = (playerX + PLAYER_WIDTH / 2 > 160)
-            ? playerX + PLAYER_WIDTH / 2 - 160 : 0;
-        cameraY = (playerY + PLAYER_HEIGHT / 2 > 112)
-            ? playerY + PLAYER_HEIGHT / 2 - 112 : 0;
-        if (cameraX > maxCameraX)
-            cameraX = maxCameraX;
-        if (cameraY > maxCameraY)
-            cameraY = maxCameraY;
+        initialScreen = getPlayerScreen();
+        cameraX = (initialScreen % 16) * LEVEL_SCREEN_WIDTH;
+        cameraY = (initialScreen / 16) * LEVEL_SCREEN_HEIGHT;
+        updateVisibleObjects(initialScreen, cameraX, cameraY);
 
         MAP_scrollTo(levelMap, cameraX, cameraY);
         playerScreenX = playerX - cameraX;

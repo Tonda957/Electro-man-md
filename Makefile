@@ -3,7 +3,8 @@ SGDK_IMAGE ?= zerasul/sgdk:latest
 LEVEL_ASSETS = res/gfx/level1_map.png res/gfx/level1_tiles.png \
 	res/gfx/level1_pal0.png res/gfx/level1_pal2.png \
 	res/gfx/jacek.png res/gfx/jacek_pal1.png res/gfx/jacek_shot.png \
-	res/gfx/level1_collision.bin
+	res/gfx/level1_collision.bin res/gfx/level1_objects.png \
+	res/gfx/level1_objects_pal3.png res/gfx/level1_objects.bin
 
 .PHONY: all assets clean
 
@@ -12,7 +13,7 @@ all: electroman.md
 assets:
 	python3 tools/extract_level.py
 
-rom.bin: src/main.c Makefile res/resources.res $(LEVEL_ASSETS)
+rom.bin: assets src/main.c Makefile res/resources.res $(LEVEL_ASSETS)
 	docker run --rm -v "$(CURDIR):/src" -w /src $(SGDK_IMAGE)
 	cp out/rom.bin $@
 	cp out/rom.bin electroman.md
