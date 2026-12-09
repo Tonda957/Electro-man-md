@@ -1,0 +1,4 @@
+out/
+src/boot/
+res/resources.h
+__pycache__/
