@@ -26,6 +26,7 @@
 #define TELEPORT_DURATION 42
 #define TELEPORT_HALF_DURATION (TELEPORT_DURATION / 2)
 #define TELEPORT_FRAME_DURATION 4
+#define TELEPORT_FRAME_OFFSET 1
 
 enum
 {
@@ -36,8 +37,7 @@ enum
     ANIM_LEFT_JUMP,
     ANIM_RIGHT_JUMP,
     ANIM_LEFT_SHOOT,
-    ANIM_RIGHT_SHOOT,
-    ANIM_TELEPORT
+    ANIM_RIGHT_SHOOT
 };
 
 enum
@@ -438,10 +438,10 @@ static void beginTeleport(const u8* object)
     playerOnGround = FALSE;
     shotActive = FALSE;
     SPR_setPosition(shotSprite, -32, -32);
-    animation = ANIM_TELEPORT;
+    animation = -1;
     animationFrame = 0;
-    SPR_setAnim(playerSprite, ANIM_TELEPORT);
-    SPR_setFrame(playerSprite, animationFrame);
+    SPR_setAnim(playerSprite, ANIM_LEFT_STAND);
+    SPR_setFrame(playerSprite, TELEPORT_FRAME_OFFSET);
     SPR_setVisibility(playerSprite, VISIBLE);
 }
 
@@ -469,7 +469,7 @@ static void updateTeleport(void)
     if (frame >= 6)
         frame = 5;
 
-    SPR_setFrame(playerSprite, frame);
+    SPR_setFrame(playerSprite, frame + TELEPORT_FRAME_OFFSET);
     teleportTimer++;
     if (teleportTimer >= TELEPORT_DURATION)
     {

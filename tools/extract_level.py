@@ -24,7 +24,7 @@ SPRITE_RECORD_SIZE = 8 + 288 + 48 + 32 + 32 + 32 + 48
 ATLAS_COLUMNS = 16
 ROBOT_DETAIL_VGA_INDICES = (15, 78, 39, 136, 140)
 HERO_ANIMATIONS = (
-    ((0, 1),),
+    ((0, 1), (36, 42), (37, 43), (38, 44), (39, 45), (40, 46), (41, 47)),
     ((2, 3),),
     tuple((4, frame) for frame in range(5, 15)),
     tuple((15, frame) for frame in range(16, 26)),
@@ -32,7 +32,6 @@ HERO_ANIMATIONS = (
     ((15, 19),),
     ((0, 1),),
     ((2, 3),),
-    ((36, 42), (37, 43), (38, 44), (39, 45), (40, 46), (41, 47)),
 )
 
 
