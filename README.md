@@ -14,8 +14,8 @@ Run `make assets` to regenerate the indexed map, tile atlas, palettes, Jacek's
 animation sheet, Level 1 collision map, interactive objects, battery sprites,
 four original weapon-shot tiers, the two title screens, and the original
 loading animation in `res/gfx/`. At startup the loading animation appears
-briefly, then the original title images alternate until Start, A, B, or C is
-pressed. Level backgrounds use PAL0
+briefly, then the original title images alternate with a smooth horizontal
+scroll until Start, A, B, or C is pressed. Level backgrounds use PAL0
 for structural colors and PAL2 for bright accents; Jacek uses PAL1, with
 neutral suit shades converted to blue and silver while preserving the original
 skin colors. Interactive objects, batteries, and weapon shots use PAL3; their

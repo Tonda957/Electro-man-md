@@ -35,6 +35,13 @@
 #define TELEPORT_HALF_DURATION (TELEPORT_DURATION / 2)
 #define TELEPORT_FRAME_DURATION 4
 #define TELEPORT_FRAME_OFFSET 1
+#define TITLE_HOLD_FRAMES 120
+/* The image wraps at the plane edge so a -320 pixel scroll centers it. */
+#define TITLE_MAP_X 40
+#define TITLE_SCROLL_OUT_END -512
+#define TITLE_SCROLL_IN_START -192
+#define TITLE_SCROLL_IN_END -320
+#define TITLE_SCROLL_STEP 4
 
 enum
 {
@@ -50,6 +57,13 @@ enum
 {
     STATE_NORMAL,
     STATE_TELEPORT
+};
+
+enum
+{
+    TITLE_SHOW,
+    TITLE_SCROLL_OUT,
+    TITLE_SCROLL_IN
 };
 
 static const u8* collisionShapes;
@@ -724,16 +738,23 @@ static void addressErrorHandler(void)
     showHardwareError("ADDRESS ERROR - 68000");
 }
 
-static void drawTitleImage(const Image* image)
+static bool drawTitleImage(const Image* image, VDPPlane plane)
 {
-    VDP_drawImageEx(
-        BG_A,
-        image,
+    /* The title tiles share one VRAM bank; the caller hides the planes while it is replaced. */
+    if (!VDP_loadTileSet(image->tileset, LEVEL1_TILE_INDEX, DMA))
+        return FALSE;
+
+    return VDP_setTileMapEx(
+        plane,
+        image->tilemap,
         TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, LEVEL1_TILE_INDEX),
+        TITLE_MAP_X,
         0,
         0,
-        TRUE,
-        FALSE);
+        0,
+        image->tilemap->w,
+        image->tilemap->h,
+        CPU);
 }
 
 static void showTitleScreen(void)
@@ -741,28 +762,90 @@ static void showTitleScreen(void)
     const u16 titleButtons = BUTTON_START | BUTTON_A | BUTTON_B | BUTTON_C;
     u16 previousJoy = JOY_readJoypad(JOY_1);
     u16 frameTimer = 0;
-    bool showingFirstTitle = TRUE;
+    s16 scrollPosition = TITLE_SCROLL_IN_END;
+    const Image* currentImage = &ElectroManTitle1;
+    const Image* nextImage;
+    VDPPlane currentPlane = BG_A;
+    VDPPlane nextPlane;
+    u8 transition = TITLE_SHOW;
 
-    drawTitleImage(&ElectroManTitle1);
+    VDP_setEnable(FALSE);
+    VDP_setScrollingMode(HSCROLL_PLANE, VSCROLL_PLANE);
+    PAL_setPalette(PAL0, ElectroManTitle1.palette->data, DMA);
+    VDP_clearPlane(BG_A, TRUE);
     VDP_clearPlane(BG_B, TRUE);
+    if (!drawTitleImage(currentImage, currentPlane))
+    {
+        VDP_setEnable(TRUE);
+        showError("TITLE IMAGE ERROR");
+    }
+    VDP_setHorizontalScroll(currentPlane, TITLE_SCROLL_IN_END);
+    VDP_setHorizontalScroll(BG_B, 0);
+    VDP_setEnable(TRUE);
+
     while (TRUE)
     {
         const u16 joy = JOY_readJoypad(JOY_1);
 
         if ((joy & titleButtons) && !(previousJoy & titleButtons))
-            return;
+            break;
 
         previousJoy = joy;
-        frameTimer++;
-        if (frameTimer >= 120)
+
+        if (transition == TITLE_SHOW)
         {
-            frameTimer = 0;
-            showingFirstTitle = !showingFirstTitle;
-            drawTitleImage(
-                showingFirstTitle ? &ElectroManTitle1 : &ElectroManTitle2);
+            if (++frameTimer >= TITLE_HOLD_FRAMES)
+            {
+                frameTimer = 0;
+                scrollPosition = TITLE_SCROLL_IN_END;
+                transition = TITLE_SCROLL_OUT;
+            }
         }
+        else if (transition == TITLE_SCROLL_OUT)
+        {
+            scrollPosition -= TITLE_SCROLL_STEP;
+            VDP_setHorizontalScroll(currentPlane, scrollPosition);
+
+            if (scrollPosition <= TITLE_SCROLL_OUT_END)
+            {
+                nextImage = (currentImage == &ElectroManTitle1)
+                    ? &ElectroManTitle2 : &ElectroManTitle1;
+                nextPlane = (currentPlane == BG_A) ? BG_B : BG_A;
+                VDP_setEnable(FALSE);
+                VDP_clearPlane(currentPlane, TRUE);
+                if (!drawTitleImage(nextImage, nextPlane))
+                {
+                    VDP_setEnable(TRUE);
+                    showError("TITLE IMAGE ERROR");
+                }
+                currentImage = nextImage;
+                currentPlane = nextPlane;
+                scrollPosition = TITLE_SCROLL_IN_START;
+                VDP_setHorizontalScroll(currentPlane, scrollPosition);
+                VDP_setEnable(TRUE);
+                transition = TITLE_SCROLL_IN;
+            }
+        }
+        else
+        {
+            scrollPosition -= TITLE_SCROLL_STEP;
+            VDP_setHorizontalScroll(currentPlane, scrollPosition);
+
+            if (scrollPosition <= TITLE_SCROLL_IN_END)
+            {
+                scrollPosition = TITLE_SCROLL_IN_END;
+                VDP_setHorizontalScroll(currentPlane, scrollPosition);
+                transition = TITLE_SHOW;
+            }
+        }
+
         SYS_doVBlankProcess();
     }
+
+    VDP_setHorizontalScroll(BG_A, 0);
+    VDP_setHorizontalScroll(BG_B, 0);
+    VDP_setVerticalScroll(BG_A, 0);
+    VDP_setVerticalScroll(BG_B, 0);
 }
 
 static void showLoadingScreen(void)
