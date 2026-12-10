@@ -2,7 +2,7 @@ PALETTE Level1Palette0 "gfx/level1_pal0.png"
 PALETTE Level1Palette2 "gfx/level1_pal2.png"
 PALETTE Level1ObjectsPalette "gfx/level1_objects_pal3.png"
 PALETTE JacekPalette "gfx/jacek_pal1.png"
-TILESET Level1Tiles "gfx/level1_tiles.png" BEST ALL ROW
+TILESET Level1Tiles "gfx/level1_tiles.png" NONE ALL ROW
 MAP Level1Map "gfx/level1_map.png" Level1Tiles NONE
 SPRITE JacekSprite "gfx/jacek.png" 3 6 FAST 0 NONE SPRITE
 SPRITE JacekShot "gfx/jacek_shot.png" 1 1 NONE 0 NONE SPRITE
