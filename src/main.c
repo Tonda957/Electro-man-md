@@ -13,7 +13,6 @@
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
 #define LEVEL1_TILE_INDEX TILE_USERINDEX
 #define SHOT_SPRITE_SIZE 24
-#define SHOT_FRAME_DURATION 4
 #define PLAYER_LEFT_MUZZLE_X 2
 #define PLAYER_RIGHT_MUZZLE_X 23
 #define LEVEL_SCREEN_COLUMNS 13
@@ -82,7 +81,6 @@ static u8 shootingTimer;
 
 static Sprite* playerSprite;
 static Sprite* shotSprite;
-static const u8 shotFrameCounts[4] = {8, 4, 3, 2};
 static const u8 shotHitboxLeft[4][2] = {
     {5, 5}, {1, 6}, {1, 8}, {1, 11}
 };
@@ -95,14 +93,13 @@ static s16 shotWorldY;
 static s16 shotVelocityX;
 static u8 shotCooldown;
 static u8 shotWeaponLevel;
-static u8 shotFrame;
-static u8 shotFrameTimer;
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
 static u16 visibleScreen = 0xFFFF;
 
 static void showError(const char* message);
+static void endShot(void);
 
 static u16 readLittleEndian16(const u8* data)
 {
@@ -455,15 +452,9 @@ static void startShot(void)
 
     shotWeaponLevel = weaponLevel;
     if (shotSprite != NULL)
-    {
-        SPR_setAnim(shotSprite, shotWeaponLevel * 2 + direction);
-        SPR_setFrame(shotSprite, 0);
-        SPR_setVisibility(shotSprite, VISIBLE);
-    }
+        SPR_setVisibility(shotSprite, HIDDEN);
 
     shotActive = TRUE;
-    shotFrame = 0;
-    shotFrameTimer = 0;
     shotVelocityX = facingRight ? 6 : -6;
     shotWorldX = playerX
         + (facingRight ? PLAYER_RIGHT_MUZZLE_X : PLAYER_LEFT_MUZZLE_X)
@@ -474,6 +465,14 @@ static void startShot(void)
         - shotHitboxHeight[shotWeaponLevel] / 2;
     shotCooldown = 8;
     shootingTimer = 8;
+    if (rectangleHitsSolid(
+            shotWorldX + shotHitboxLeft[shotWeaponLevel][direction],
+            shotWorldY + shotHitboxTop[shotWeaponLevel],
+            0,
+            0,
+            shotHitboxWidth[shotWeaponLevel],
+            shotHitboxHeight[shotWeaponLevel]))
+        endShot();
 }
 
 static void endShot(void)
@@ -518,15 +517,6 @@ static void updateShot(u32 cameraX, u32 cameraY)
     {
         endShot();
         return;
-    }
-
-    shotFrameTimer++;
-    if (shotFrameTimer >= SHOT_FRAME_DURATION)
-    {
-        shotFrameTimer = 0;
-        shotFrame = (shotFrame + 1) % shotFrameCounts[shotWeaponLevel];
-        if (shotSprite != NULL)
-            SPR_setFrame(shotSprite, shotFrame);
     }
 }
 
@@ -680,33 +670,6 @@ static void busErrorHandler(void)
 static void addressErrorHandler(void)
 {
     showHardwareError("ADDRESS ERROR - 68000");
-}
-
-static void restorePaletteIfChanged(u16 palette, const u16* expected)
-{
-    u16 actual[16];
-    u8 index;
-
-    PAL_getColors(palette * 16, actual, 16);
-    for (index = 0; index < 16; index++)
-    {
-        if (actual[index] != expected[index])
-        {
-            PAL_setPalette(palette, expected, CPU);
-            return;
-        }
-    }
-}
-
-static void restoreDisplayState(void)
-{
-    if (!VDP_getEnable())
-        VDP_setEnable(TRUE);
-
-    restorePaletteIfChanged(PAL0, Level1Palette0.data);
-    restorePaletteIfChanged(PAL1, JacekPalette.data);
-    restorePaletteIfChanged(PAL2, Level1Palette2.data);
-    restorePaletteIfChanged(PAL3, Level1ObjectsPalette.data);
 }
 
 static void releaseVisibleObjects(void)
@@ -1001,17 +964,8 @@ int main(bool hardReset)
         playerScreenY = playerY - (s16)cameraY;
         if (playerSprite != NULL)
             SPR_setPosition(playerSprite, playerScreenX, playerScreenY);
-        if (shotActive)
-        {
-            const s16 shotScreenX = shotWorldX - (s16)cameraX;
-            const s16 shotScreenY = shotWorldY - (s16)cameraY;
-            if (shotSprite != NULL)
-                SPR_setPosition(shotSprite, shotScreenX, shotScreenY);
-        }
-
         SPR_update();
         SYS_doVBlankProcess();
-        restoreDisplayState();
     }
 
     return 0;
