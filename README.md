@@ -18,9 +18,10 @@ neutral suit shades converted to blue and silver while preserving the original
 skin colors. Interactive objects, batteries, and weapon shots use PAL3; their
 art and battery coordinates come from the original level and sprite metadata.
 This requires the PyElectroMan source data in
-`reference_python/conversion/olddata`. At runtime, level tiles start at SGDK's
-user tile index and are loaded with the CPU so the map preserves SGDK's
-reserved system tiles without overfilling the DMA queue.
+`reference_python/conversion/olddata`. At runtime, the sprite engine reserves a
+bounded 256-tile VRAM region starting at SGDK's user tile index; level tiles
+start immediately after it and are loaded with the CPU so the map does not
+overlap sprite graphics or overfill the DMA queue.
 
 The camera stays fixed within each original room and snaps to an adjacent room
 when Jacek crosses a room boundary. Rooms use the 320x224 Mega Drive screen
@@ -29,9 +30,10 @@ collision shapes are indexed in global level-cell coordinates, so collision
 checks include neighboring rooms at screen boundaries; downward movement also
 uses the horizontal seam support when landing across the narrow room margin.
 The jump arc reaches about 55 pixels, and shots spawn at the muzzle and are
-removed at the room edges before their collision checks, including at x < 0
-and x >= 320. Firing only changes the shot sprite animation and visibility;
-the PAL0-PAL3 palettes remain loaded and no VDP reset occurs during gameplay.
+removed at the room edges before their collision checks, after the full shot
+sprite leaves the screen. Firing shows and animates the selected shot tier in
+the facing direction; the PAL0-PAL3 palettes remain loaded and no VDP reset
+occurs during gameplay.
 On Level 1, use Left/Right to run, A or C to jump, B to shoot, and Down while
 grounded and touching a teleporter to activate it. Collect original battery
 pickups to upgrade through four shot strengths, from the starting impulse to

@@ -11,8 +11,11 @@
 #define PLAYER_JUMP_INITIAL_VELOCITY -11
 #define SCREEN_SEAM_SUPPORT_RANGE 8
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
-#define LEVEL1_TILE_INDEX TILE_USERINDEX
+#define SPRITE_VRAM_TILE_COUNT 256
+#define LEVEL1_TILE_INDEX (TILE_USERINDEX + SPRITE_VRAM_TILE_COUNT)
 #define SHOT_SPRITE_SIZE 24
+#define SHOT_ANIMATION_FRAME_COUNT 8
+#define SHOT_ANIMATION_FRAME_DELAY 2
 #define PLAYER_LEFT_MUZZLE_X 2
 #define PLAYER_RIGHT_MUZZLE_X 23
 #define LEVEL_SCREEN_COLUMNS 13
@@ -93,6 +96,9 @@ static s16 shotWorldY;
 static s16 shotVelocityX;
 static u8 shotCooldown;
 static u8 shotWeaponLevel;
+static u8 shotAnimationFrame;
+static u8 shotAnimationTimer;
+static const u8 shotAnimationFrameCounts[4] = {8, 4, 3, 2};
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
@@ -440,7 +446,25 @@ static void updatePlayer(s16 horizontalInput, bool jumpPressed)
     }
 }
 
-static void startShot(void)
+static void updateShotSprite(u32 cameraX, u32 cameraY)
+{
+    const u8 direction = shotVelocityX > 0 ? 0 : 1;
+    const u16 animationRow = (u16)shotWeaponLevel * 2 + direction;
+    const u16 frame =
+        animationRow * SHOT_ANIMATION_FRAME_COUNT + shotAnimationFrame;
+
+    if (shotSprite == NULL)
+        return;
+
+    SPR_setFrame(shotSprite, frame);
+    SPR_setPosition(
+        shotSprite,
+        shotWorldX - (s16)cameraX,
+        shotWorldY - (s16)cameraY);
+    SPR_setVisibility(shotSprite, VISIBLE);
+}
+
+static void startShot(u32 cameraX, u32 cameraY)
 {
     const u8 direction = facingRight ? 0 : 1;
 
@@ -463,6 +487,8 @@ static void startShot(void)
     shotWorldY = playerY + PLAYER_HEIGHT / 2
         - shotHitboxTop[shotWeaponLevel]
         - shotHitboxHeight[shotWeaponLevel] / 2;
+    shotAnimationFrame = 0;
+    shotAnimationTimer = 0;
     shotCooldown = 8;
     shootingTimer = 8;
     if (rectangleHitsSolid(
@@ -472,7 +498,12 @@ static void startShot(void)
             0,
             shotHitboxWidth[shotWeaponLevel],
             shotHitboxHeight[shotWeaponLevel]))
+    {
         endShot();
+        return;
+    }
+
+    updateShotSprite(cameraX, cameraY);
 }
 
 static void endShot(void)
@@ -485,9 +516,9 @@ static void endShot(void)
 static void updateShot(u32 cameraX, u32 cameraY)
 {
     const s16 screenLeft = (s16)cameraX;
-    const s16 screenTop = (s16)cameraY;
     const u8 direction = (shotVelocityX > 0) ? 0 : 1;
     s16 shotScreenX;
+    s16 shotScreenY;
 
     if (shotCooldown > 0)
         shotCooldown--;
@@ -503,10 +534,12 @@ static void updateShot(u32 cameraX, u32 cameraY)
 
     shotWorldX += shotVelocityX;
     shotScreenX = shotWorldX - screenLeft;
-    if (shotScreenX < 0 || shotScreenX >= LEVEL_SCREEN_WIDTH
-        || shotWorldY < screenTop
+    shotScreenY = shotWorldY - (s16)cameraY;
+    if (shotScreenX + SHOT_SPRITE_SIZE <= 0
+        || shotScreenX >= LEVEL_SCREEN_WIDTH
+        || shotScreenY < 0
         || shotWorldX + SHOT_SPRITE_SIZE > screenLeft + LEVEL_SCREEN_WIDTH
-        || shotWorldY + SHOT_SPRITE_SIZE > screenTop + LEVEL_SCREEN_HEIGHT
+        || shotScreenY + SHOT_SPRITE_SIZE > LEVEL_SCREEN_HEIGHT
         || rectangleHitsSolid(
             shotWorldX + shotHitboxLeft[shotWeaponLevel][direction],
             shotWorldY + shotHitboxTop[shotWeaponLevel],
@@ -518,6 +551,15 @@ static void updateShot(u32 cameraX, u32 cameraY)
         endShot();
         return;
     }
+
+    shotAnimationTimer++;
+    if (shotAnimationTimer >= SHOT_ANIMATION_FRAME_DELAY)
+    {
+        shotAnimationTimer = 0;
+        shotAnimationFrame =
+            (shotAnimationFrame + 1) % shotAnimationFrameCounts[shotWeaponLevel];
+    }
+    updateShotSprite(cameraX, cameraY);
 }
 
 static void updatePlayerAnimation(bool moving)
@@ -886,6 +928,7 @@ int main(bool hardReset)
 
     VDP_setScreenWidth320();
     VDP_setScreenHeight224();
+    SPR_initEx(SPRITE_VRAM_TILE_COUNT);
     PAL_setPalette(PAL0, Level1Palette0.data, CPU);
     PAL_setPalette(PAL1, JacekPalette.data, CPU);
     PAL_setPalette(PAL2, Level1Palette2.data, CPU);
@@ -906,7 +949,6 @@ int main(bool hardReset)
         showError("COLLISION DATA ERROR");
     if (!loadLevelObjects())
         showError("LEVEL OBJECT DATA ERROR");
-    SPR_init();
     if (playerDefinition == NULL || shotDefinition == NULL)
         showError("SPRITE DEFINITION ERROR");
     if (playerDefinition != NULL)
@@ -945,7 +987,7 @@ int main(bool hardReset)
             updatePlayer(horizontalInput, jumpPressed);
             interactWithLevel(getPlayerScreen(), downHeld);
             if ((joy & BUTTON_B) && !shotActive && shotCooldown == 0)
-                startShot();
+                startShot(cameraX, cameraY);
         }
         if (playerState == STATE_TELEPORT)
             updateTeleport();
