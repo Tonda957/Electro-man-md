@@ -414,6 +414,7 @@ static void updateShot(u32 cameraX, u32 cameraY)
     const s16 screenLeft = (s16)cameraX;
     const s16 screenTop = (s16)cameraY;
     const u8 direction = (shotVelocityX > 0) ? 0 : 1;
+    s16 shotScreenX;
 
     if (shotCooldown > 0)
         shotCooldown--;
@@ -422,7 +423,8 @@ static void updateShot(u32 cameraX, u32 cameraY)
         return;
 
     shotWorldX += shotVelocityX;
-    if (shotWorldX < screenLeft
+    shotScreenX = shotWorldX - screenLeft;
+    if (shotScreenX < 0 || shotScreenX >= LEVEL_SCREEN_WIDTH
         || shotWorldY < screenTop
         || shotWorldX + SHOT_SPRITE_SIZE > screenLeft + LEVEL_SCREEN_WIDTH
         || shotWorldY + SHOT_SPRITE_SIZE > screenTop + LEVEL_SCREEN_HEIGHT

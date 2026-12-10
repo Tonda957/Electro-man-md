@@ -29,8 +29,10 @@ collision shapes are indexed in global level-cell coordinates, so collision
 checks include neighboring rooms at screen boundaries; downward movement also
 uses the horizontal seam support when landing across the narrow room margin.
 The jump arc reaches about 55 pixels, and shots spawn at the muzzle and are
-removed as soon as they leave the current screen. On Level 1, use
-Left/Right to run, A or C to jump, B to shoot, and Down while grounded and
+removed at the room edges before their collision checks, including at x < 0
+and x >= 320. Firing only changes the shot sprite animation and visibility;
+the PAL0-PAL3 palettes remain loaded and no VDP reset is performed. On Level 1,
+use Left/Right to run, A or C to jump, B to shoot, and Down while grounded and
 touching a teleporter to activate it. Collect original battery pickups to
 upgrade through four shot strengths, from the starting impulse to the strongest
 weapon. Portal pairs and destinations follow
