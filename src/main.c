@@ -11,10 +11,9 @@
 #define PLAYER_JUMP_INITIAL_VELOCITY -11
 #define SCREEN_SEAM_SUPPORT_RANGE 8
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
-#define SPRITE_VRAM_TILE_COUNT 256
+#define SPRITE_VRAM_TILE_COUNT 384
 #define LEVEL1_TILE_INDEX (TILE_USERINDEX + SPRITE_VRAM_TILE_COUNT)
 #define SHOT_SPRITE_SIZE 24
-#define SHOT_ANIMATION_FRAME_COUNT 8
 #define SHOT_ANIMATION_FRAME_DELAY 2
 #define PLAYER_LEFT_MUZZLE_X 2
 #define PLAYER_RIGHT_MUZZLE_X 23
@@ -450,13 +449,27 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
 {
     const u8 direction = shotVelocityX > 0 ? 0 : 1;
     const u16 animationRow = (u16)shotWeaponLevel * 2 + direction;
-    const u16 frame =
-        animationRow * SHOT_ANIMATION_FRAME_COUNT + shotAnimationFrame;
+    const Animation* shotAnimation;
 
     if (shotSprite == NULL)
         return;
 
-    SPR_setFrame(shotSprite, frame);
+    if (animationRow >= WeaponShots.numAnimation)
+    {
+        showError("SHOT ANIMATION ERROR");
+        return;
+    }
+
+    shotAnimation = WeaponShots.animations[animationRow];
+    if (shotAnimation == NULL
+        || shotAnimationFrame >= shotAnimation->numFrame)
+    {
+        showError("SHOT ANIMATION ERROR");
+        return;
+    }
+
+    SPR_setAnim(shotSprite, animationRow);
+    SPR_setFrame(shotSprite, shotAnimationFrame);
     SPR_setPosition(
         shotSprite,
         shotWorldX - (s16)cameraX,
@@ -475,9 +488,6 @@ static void startShot(u32 cameraX, u32 cameraY)
     }
 
     shotWeaponLevel = weaponLevel;
-    if (shotSprite != NULL)
-        SPR_setVisibility(shotSprite, HIDDEN);
-
     shotActive = TRUE;
     shotVelocityX = facingRight ? 6 : -6;
     shotWorldX = playerX
