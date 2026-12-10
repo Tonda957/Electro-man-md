@@ -56,6 +56,7 @@ static const u8* collisionGrid;
 static u16 collisionWidth;
 static u16 collisionHeight;
 static u16 collisionShapeCount;
+static u32 collisionGridSize;
 static u32 worldWidth;
 static u32 worldHeight;
 static const u8* levelObjects;
@@ -108,44 +109,91 @@ static u16 readLittleEndian16(const u8* data)
     return (u16)data[0] | ((u16)data[1] << 8);
 }
 
+static const u8* getLevelObject(u16 objectIndex);
+
 static bool loadCollisionData(void)
 {
     const u8* data = Level1Collision;
+    u32 gridOffset;
+    u32 gridCellCount;
 
-    if (data == NULL)
+    if (data == NULL || sizeof(Level1Collision) < 6)
         return FALSE;
 
     collisionWidth = readLittleEndian16(data);
     collisionHeight = readLittleEndian16(data + 2);
     collisionShapeCount = readLittleEndian16(data + 4);
-    collisionShapes = data + 6;
-    collisionGrid = collisionShapes + collisionShapeCount * 4;
-
     if (collisionWidth == 0 || collisionHeight == 0
         || collisionWidth % LEVEL_SCREEN_COLUMNS != 0
-        || collisionHeight % LEVEL_SCREEN_ROWS != 0)
+        || collisionHeight % LEVEL_SCREEN_ROWS != 0
+        || collisionShapeCount == 0
+        || collisionShapeCount > (sizeof(Level1Collision) - 6) / 4)
         return FALSE;
 
+    gridOffset = 6 + (u32)collisionShapeCount * 4;
+    gridCellCount = (u32)collisionWidth * collisionHeight;
+    if (gridCellCount > (sizeof(Level1Collision) - gridOffset) / 2)
+        return FALSE;
+
+    collisionShapes = data + 6;
+    collisionGrid = data + gridOffset;
+    collisionGridSize = gridCellCount * 2;
     worldWidth = (u32)(collisionWidth / LEVEL_SCREEN_COLUMNS)
         * LEVEL_SCREEN_WIDTH;
     worldHeight = (u32)(collisionHeight / LEVEL_SCREEN_ROWS)
         * LEVEL_SCREEN_HEIGHT;
-    return collisionShapeCount > 0;
+    return TRUE;
 }
 
 static bool loadLevelObjects(void)
 {
+    u16 objectIndex;
+
     levelObjects = Level1ObjectData;
-    if (levelObjects == NULL)
+    if (levelObjects == NULL || sizeof(Level1ObjectData) < 2)
         return FALSE;
 
     levelObjectCount = readLittleEndian16(levelObjects);
-    return levelObjectCount <= MAX_LEVEL_OBJECTS;
+    if (levelObjectCount > MAX_LEVEL_OBJECTS
+        || levelObjectCount > (sizeof(Level1ObjectData) - 2)
+            / OBJECT_RECORD_SIZE)
+        return FALSE;
+
+    for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
+    {
+        const u8* object = getLevelObject(objectIndex);
+        u8 screen;
+
+        if (object == NULL)
+            return FALSE;
+        screen = object[1];
+        if (screen % 16 >= collisionWidth / LEVEL_SCREEN_COLUMNS
+            || screen / 16 >= collisionHeight / LEVEL_SCREEN_ROWS
+            || object[2] >= LEVEL_SCREEN_COLUMNS
+            || object[3] >= LEVEL_SCREEN_ROWS)
+            return FALSE;
+
+        if (object[0] == OBJECT_TYPE_TELEPORT && object[5] != 0xFF
+            && (object[5] % 16 >= collisionWidth / LEVEL_SCREEN_COLUMNS
+                || object[5] / 16 >= collisionHeight / LEVEL_SCREEN_ROWS
+                || object[6] >= LEVEL_SCREEN_COLUMNS
+                || object[7] >= LEVEL_SCREEN_ROWS))
+            return FALSE;
+    }
+
+    return TRUE;
 }
 
 static const u8* getLevelObject(u16 objectIndex)
 {
-    return levelObjects + 2 + (u32)objectIndex * OBJECT_RECORD_SIZE;
+    const u32 offset = 2 + (u32)objectIndex * OBJECT_RECORD_SIZE;
+
+    if (levelObjects == NULL || objectIndex >= levelObjectCount
+        || offset > sizeof(Level1ObjectData)
+        || sizeof(Level1ObjectData) - offset < OBJECT_RECORD_SIZE)
+        return NULL;
+
+    return levelObjects + offset;
 }
 
 static u8 getObjectType(const u8* object)
@@ -223,17 +271,28 @@ static bool rectangleHitsSolid(
                         (u32)roomColumn * LEVEL_SCREEN_COLUMNS + cellX;
                     const u32 mapCellY =
                         (u32)roomRow * LEVEL_SCREEN_ROWS + cellY;
-                    const u32 cellOffset =
-                        (mapCellY * collisionWidth + mapCellX) * 2;
+                    u32 cellOffset;
                     u8 slot;
 
                     if (left >= cellRight || right <= cellLeft)
                         continue;
 
+                    if (collisionGrid == NULL || collisionShapes == NULL
+                        || mapCellX >= collisionWidth
+                        || mapCellY >= collisionHeight)
+                        return TRUE;
+
+                    cellOffset =
+                        (mapCellY * collisionWidth + mapCellX) * 2;
+                    if (cellOffset > collisionGridSize
+                        || collisionGridSize - cellOffset < 2)
+                        return TRUE;
+
                     for (slot = 0; slot < 2; slot++)
                     {
                         const u8 shapeId = collisionGrid[cellOffset + slot];
                         const u8* shape;
+                        u32 shapeOffset;
                         s16 solidLeft;
                         s16 solidTop;
                         s16 solidRight;
@@ -245,7 +304,12 @@ static bool rectangleHitsSolid(
                         if (shapeId > collisionShapeCount)
                             return TRUE;
 
-                        shape = collisionShapes + ((shapeId - 1) * 4);
+                        shapeOffset = (u32)(shapeId - 1) * 4;
+                        if (shapeOffset > (u32)collisionShapeCount * 4
+                            || (u32)collisionShapeCount * 4 - shapeOffset < 4)
+                            return TRUE;
+
+                        shape = collisionShapes + shapeOffset;
                         solidLeft = cellLeft + shape[0];
                         solidRight = cellLeft + shape[1];
                         solidTop = cellTop + shape[2];
@@ -383,10 +447,19 @@ static void startShot(void)
 {
     const u8 direction = facingRight ? 0 : 1;
 
+    if (weaponLevel > MAX_WEAPON_LEVEL)
+    {
+        showError("WEAPON LEVEL ERROR");
+        return;
+    }
+
     shotWeaponLevel = weaponLevel;
-    SPR_setAnim(shotSprite, shotWeaponLevel * 2 + direction);
-    SPR_setFrame(shotSprite, 0);
-    SPR_setVisibility(shotSprite, VISIBLE);
+    if (shotSprite != NULL)
+    {
+        SPR_setAnim(shotSprite, shotWeaponLevel * 2 + direction);
+        SPR_setFrame(shotSprite, 0);
+        SPR_setVisibility(shotSprite, VISIBLE);
+    }
 
     shotActive = TRUE;
     shotFrame = 0;
@@ -406,7 +479,8 @@ static void startShot(void)
 static void endShot(void)
 {
     shotActive = FALSE;
-    SPR_setVisibility(shotSprite, HIDDEN);
+    if (shotSprite != NULL)
+        SPR_setVisibility(shotSprite, HIDDEN);
 }
 
 static void updateShot(u32 cameraX, u32 cameraY)
@@ -421,6 +495,12 @@ static void updateShot(u32 cameraX, u32 cameraY)
 
     if (!shotActive)
         return;
+
+    if (shotWeaponLevel > MAX_WEAPON_LEVEL)
+    {
+        endShot();
+        return;
+    }
 
     shotWorldX += shotVelocityX;
     shotScreenX = shotWorldX - screenLeft;
@@ -445,7 +525,8 @@ static void updateShot(u32 cameraX, u32 cameraY)
     {
         shotFrameTimer = 0;
         shotFrame = (shotFrame + 1) % shotFrameCounts[shotWeaponLevel];
-        SPR_setFrame(shotSprite, shotFrame);
+        if (shotSprite != NULL)
+            SPR_setFrame(shotSprite, shotFrame);
     }
 }
 
@@ -470,7 +551,8 @@ static void updatePlayerAnimation(bool moving)
         animation = nextAnimation;
         animationFrame = 0;
         runAnimationTimer = 0;
-        SPR_setAnim(playerSprite, animation);
+        if (playerSprite != NULL)
+            SPR_setAnim(playerSprite, animation);
     }
     else if (moving && playerOnGround)
     {
@@ -486,16 +568,23 @@ static void updatePlayerAnimation(bool moving)
         animationFrame = 0;
     }
 
-    SPR_setFrame(playerSprite, animationFrame);
+    if (playerSprite != NULL)
+        SPR_setFrame(playerSprite, animationFrame);
 }
 
 static void beginTeleport(const u8* object)
 {
-    const u32 targetX =
+    u32 targetX;
+    u32 targetY;
+
+    if (object == NULL)
+        return;
+
+    targetX =
         (u32)(object[5] % 16) * LEVEL_SCREEN_WIDTH
         + LEVEL_SCREEN_OFFSET_X
         + (u32)object[6] * COLLISION_CELL_SIZE;
-    const u32 targetY =
+    targetY =
         (u32)(object[5] / 16) * LEVEL_SCREEN_HEIGHT
         + LEVEL_SCREEN_OFFSET_Y
         + (u32)object[7] * COLLISION_CELL_SIZE;
@@ -510,9 +599,12 @@ static void beginTeleport(const u8* object)
     endShot();
     animation = -1;
     animationFrame = 0;
-    SPR_setAnim(playerSprite, ANIM_LEFT_STAND);
-    SPR_setFrame(playerSprite, TELEPORT_FRAME_OFFSET);
-    SPR_setVisibility(playerSprite, VISIBLE);
+    if (playerSprite != NULL)
+    {
+        SPR_setAnim(playerSprite, ANIM_LEFT_STAND);
+        SPR_setFrame(playerSprite, TELEPORT_FRAME_OFFSET);
+        SPR_setVisibility(playerSprite, VISIBLE);
+    }
 }
 
 static void updateTeleport(void)
@@ -539,7 +631,8 @@ static void updateTeleport(void)
     if (frame >= 6)
         frame = 5;
 
-    SPR_setFrame(playerSprite, frame + TELEPORT_FRAME_OFFSET);
+    if (playerSprite != NULL)
+        SPR_setFrame(playerSprite, frame + TELEPORT_FRAME_OFFSET);
     teleportTimer++;
     if (teleportTimer >= TELEPORT_DURATION)
     {
@@ -554,6 +647,66 @@ static void showError(const char* message)
     VDP_drawText(message, 6, 13);
     while (1)
         SYS_doVBlankProcess();
+}
+
+extern u32 pcState;
+extern u32 addrState;
+
+static void showHardwareError(const char* message)
+{
+    char pcText[] = "PC=00000000";
+    char addressText[] = "ADDR=00000000";
+
+    SYS_setInterruptMaskLevel(7);
+    /* SGDK's default callbacks clear their earlier exception dump here. */
+    VDP_init();
+    PAL_setColor(PAL0 * 16, RGB24_TO_VDPCOLOR(0x003080));
+    PAL_setColor(PAL0 * 16 + 15, RGB24_TO_VDPCOLOR(0xFFFFFF));
+    VDP_setTextPalette(PAL0);
+    intToHex(pcState, pcText + 3, 8);
+    intToHex(addrState, addressText + 5, 8);
+    VDP_drawText(message, 2, 3);
+    VDP_drawText(pcText, 2, 6);
+    VDP_drawText(addressText, 2, 8);
+
+    while (1);
+}
+
+static void busErrorHandler(void)
+{
+    showHardwareError("BUS ERROR - 68000");
+}
+
+static void addressErrorHandler(void)
+{
+    showHardwareError("ADDRESS ERROR - 68000");
+}
+
+static void restorePaletteIfChanged(u16 palette, const u16* expected)
+{
+    u16 actual[16];
+    u8 index;
+
+    PAL_getColors(palette * 16, actual, 16);
+    for (index = 0; index < 16; index++)
+    {
+        if (actual[index] != expected[index])
+        {
+            PAL_setPalette(palette, expected, CPU);
+            return;
+        }
+    }
+}
+
+static void restoreDisplayState(void)
+{
+    if (!VDP_getEnable())
+        VDP_setEnable(TRUE);
+
+    restorePaletteIfChanged(PAL0, Level1Palette0.data);
+    restorePaletteIfChanged(PAL1, JacekPalette.data);
+    restorePaletteIfChanged(PAL2, Level1Palette2.data);
+    restorePaletteIfChanged(PAL3, Level1ObjectsPalette.data);
 }
 
 static void releaseVisibleObjects(void)
@@ -583,23 +736,32 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
     for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
     {
         const u8* object = getLevelObject(objectIndex);
+        const SpriteDefinition* definition;
         Sprite* sprite;
 
+        if (object == NULL)
+            showError("LEVEL OBJECT DATA ERROR");
         if (getObjectScreen(object) != screenNumber
             || collectedObjects[objectIndex])
             continue;
         if (visibleObjectCount >= MAX_SCREEN_OBJECTS)
             showError("TOO MANY ROOM OBJECTS");
 
-        sprite = SPR_addSprite(
-            (getObjectType(object) == OBJECT_TYPE_BATTERY)
-                ? &Level1Batteries : &Level1Objects,
+        definition = (getObjectType(object) == OBJECT_TYPE_BATTERY)
+            ? &Level1Batteries : &Level1Objects;
+        if (definition == NULL)
+        {
+            showError("OBJECT DEFINITION ERROR");
+            continue;
+        }
+        sprite = SPR_addSprite(definition,
             getObjectWorldX(object) - cameraX,
             getObjectWorldY(object) - cameraY,
             objectAttributes);
         if (sprite == NULL)
             showError("OBJECT SPRITE ERROR");
-        SPR_setFrame(sprite, object[4]);
+        if (sprite != NULL)
+            SPR_setFrame(sprite, object[4]);
         visibleObjectSprites[visibleObjectCount] = sprite;
         visibleObjectIndices[visibleObjectCount] = objectIndex;
         visibleObjectCount++;
@@ -612,8 +774,14 @@ static bool playerTouchesObject(const u8* object)
     const s16 playerTop = playerY + PLAYER_COLLISION_Y;
     const s16 playerRight = playerLeft + PLAYER_COLLISION_WIDTH;
     const s16 playerBottom = playerTop + PLAYER_COLLISION_HEIGHT;
-    const s16 objectLeft = getObjectWorldX(object);
-    const s16 objectTop = getObjectWorldY(object);
+    s16 objectLeft;
+    s16 objectTop;
+
+    if (object == NULL)
+        return FALSE;
+
+    objectLeft = getObjectWorldX(object);
+    objectTop = getObjectWorldY(object);
 
     return playerLeft < objectLeft + COLLISION_CELL_SIZE
         && playerRight > objectLeft
@@ -627,8 +795,14 @@ static bool playerNearTeleport(const u8* object)
     const s16 playerTop = playerY + PLAYER_COLLISION_Y;
     const s16 playerRight = playerLeft + PLAYER_COLLISION_WIDTH;
     const s16 playerBottom = playerTop + PLAYER_COLLISION_HEIGHT;
-    const s16 objectLeft = getObjectWorldX(object) - 16;
-    const s16 objectTop = getObjectWorldY(object) - 16;
+    s16 objectLeft;
+    s16 objectTop;
+
+    if (object == NULL)
+        return FALSE;
+
+    objectLeft = getObjectWorldX(object) - 16;
+    objectTop = getObjectWorldY(object) - 16;
 
     return playerLeft < objectLeft + COLLISION_CELL_SIZE + 32
         && playerRight > objectLeft
@@ -644,7 +818,8 @@ static void removeVisibleObject(u16 objectIndex)
     {
         if (visibleObjectIndices[index] == objectIndex)
         {
-            SPR_releaseSprite(visibleObjectSprites[index]);
+            if (visibleObjectSprites[index] != NULL)
+                SPR_releaseSprite(visibleObjectSprites[index]);
             visibleObjectSprites[index] = NULL;
             break;
         }
@@ -672,8 +847,11 @@ static void interactWithLevel(u16 screenNumber, bool downHeld)
     for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
     {
         const u8* object = getLevelObject(objectIndex);
+        u8 objectType;
 
-        const u8 objectType = getObjectType(object);
+        if (object == NULL)
+            showError("LEVEL OBJECT DATA ERROR");
+        objectType = getObjectType(object);
 
         if (getObjectScreen(object) != screenNumber
             || collectedObjects[objectIndex]
@@ -698,6 +876,8 @@ static void interactWithLevel(u16 screenNumber, bool downHeld)
     {
         const u8* object = getLevelObject(objectIndex);
 
+        if (object == NULL)
+            showError("LEVEL OBJECT DATA ERROR");
         if (getObjectScreen(object) != screenNumber
             || collectedObjects[objectIndex])
             continue;
@@ -728,6 +908,8 @@ int main(bool hardReset)
 {
     const u16 spriteAttributes =
         TILE_ATTR_FULL(PAL1, TRUE, FALSE, FALSE, 0);
+    const SpriteDefinition* playerDefinition = &JacekSprite;
+    const SpriteDefinition* shotDefinition = &WeaponShots;
     Map* levelMap;
     u32 cameraX = 0;
     u32 cameraY = 0;
@@ -735,6 +917,9 @@ int main(bool hardReset)
     u16 initialScreen;
 
     (void)hardReset;
+
+    busErrorCB = busErrorHandler;
+    addressErrorCB = addressErrorHandler;
 
     VDP_setScreenWidth320();
     VDP_setScreenHeight224();
@@ -759,16 +944,21 @@ int main(bool hardReset)
     if (!loadLevelObjects())
         showError("LEVEL OBJECT DATA ERROR");
     SPR_init();
-    playerSprite = SPR_addSprite(
-        &JacekSprite, playerX, playerY, spriteAttributes);
-    shotSprite = SPR_addSprite(
-        &WeaponShots,
-        0,
-        0,
-        TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0));
+    if (playerDefinition == NULL || shotDefinition == NULL)
+        showError("SPRITE DEFINITION ERROR");
+    if (playerDefinition != NULL)
+        playerSprite = SPR_addSprite(
+            playerDefinition, playerX, playerY, spriteAttributes);
+    if (shotDefinition != NULL)
+        shotSprite = SPR_addSprite(
+            shotDefinition,
+            0,
+            0,
+            TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0));
     if (playerSprite == NULL || shotSprite == NULL)
         showError("SPRITE MEMORY ERROR");
-    SPR_setVisibility(shotSprite, HIDDEN);
+    if (shotSprite != NULL)
+        SPR_setVisibility(shotSprite, HIDDEN);
     initialScreen = getPlayerScreen();
     updateVisibleObjects(initialScreen, cameraX, cameraY);
 
@@ -809,16 +999,19 @@ int main(bool hardReset)
         MAP_scrollTo(levelMap, cameraX, cameraY);
         playerScreenX = playerX - (s16)cameraX;
         playerScreenY = playerY - (s16)cameraY;
-        SPR_setPosition(playerSprite, playerScreenX, playerScreenY);
+        if (playerSprite != NULL)
+            SPR_setPosition(playerSprite, playerScreenX, playerScreenY);
         if (shotActive)
         {
             const s16 shotScreenX = shotWorldX - (s16)cameraX;
             const s16 shotScreenY = shotWorldY - (s16)cameraY;
-            SPR_setPosition(shotSprite, shotScreenX, shotScreenY);
+            if (shotSprite != NULL)
+                SPR_setPosition(shotSprite, shotScreenX, shotScreenY);
         }
 
         SPR_update();
         SYS_doVBlankProcess();
+        restoreDisplayState();
     }
 
     return 0;

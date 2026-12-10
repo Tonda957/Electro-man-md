@@ -31,11 +31,11 @@ uses the horizontal seam support when landing across the narrow room margin.
 The jump arc reaches about 55 pixels, and shots spawn at the muzzle and are
 removed at the room edges before their collision checks, including at x < 0
 and x >= 320. Firing only changes the shot sprite animation and visibility;
-the PAL0-PAL3 palettes remain loaded and no VDP reset is performed. On Level 1,
-use Left/Right to run, A or C to jump, B to shoot, and Down while grounded and
-touching a teleporter to activate it. Collect original battery pickups to
-upgrade through four shot strengths, from the starting impulse to the strongest
-weapon. Portal pairs and destinations follow
+the PAL0-PAL3 palettes remain loaded and no VDP reset occurs during gameplay.
+On Level 1, use Left/Right to run, A or C to jump, B to shoot, and Down while
+grounded and touching a teleporter to activate it. Collect original battery
+pickups to upgrade through four shot strengths, from the starting impulse to
+the strongest weapon. Portal pairs and destinations follow
 PyElectroMan's nearest-portal-above rule at the same X coordinate, including
 vertical wraparound. Teleporting plays the original dematerialization and
 rematerialization animation over 42 frames (about 0.7 seconds), switches rooms
@@ -45,6 +45,11 @@ uses the original idle, run, jump, and teleport frames; because the source has
 no separate firing pose, shooting uses the standing pose and a visible
 projectile. Gravity and solid Level 1 blocks/crates use collision data decoded
 from the original sprite metadata.
+
+At the end of each frame the game verifies that the VDP is enabled and restores
+any changed level palettes. Collision-grid and object-data accesses are bounds
+checked. Bus and address errors show a high-contrast 68000 diagnostic screen
+with the saved PC and fault address.
 
 Run `make clean` to remove generated build files and ROM outputs.
 
