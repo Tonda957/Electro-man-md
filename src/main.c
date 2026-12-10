@@ -705,12 +705,16 @@ int main(bool hardReset)
     PAL_setPalette(PAL3, Level1ObjectsPalette.data, DMA);
     VDP_loadTileSet(&Level1Tiles, LEVEL1_TILE_INDEX, DMA);
 
+    initialScreen = getPlayerScreen();
+    cameraX = (initialScreen % 16) * LEVEL_SCREEN_WIDTH;
+    cameraY = (initialScreen / 16) * LEVEL_SCREEN_HEIGHT;
     levelMap = MAP_create(
         &Level1Map,
         BG_B,
         TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, LEVEL1_TILE_INDEX));
     if (levelMap == NULL)
         showError("LEVEL MAP ERROR");
+    MAP_scrollTo(levelMap, cameraX, cameraY);
     if (!loadCollisionData())
         showError("COLLISION DATA ERROR");
     if (!loadLevelObjects())
