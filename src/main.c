@@ -11,6 +11,7 @@
 #define PLAYER_JUMP_INITIAL_VELOCITY -11
 #define SCREEN_SEAM_SUPPORT_RANGE 8
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
+#define LEVEL1_TILE_INDEX TILE_USERINDEX
 #define SHOT_SIZE 8
 #define PLAYER_LEFT_MUZZLE_X 2
 #define PLAYER_RIGHT_MUZZLE_X 23
@@ -704,10 +705,12 @@ int main(bool hardReset)
     PAL_setPalette(PAL1, JacekPalette.data, DMA);
     PAL_setPalette(PAL2, Level1Palette2.data, DMA);
     PAL_setPalette(PAL3, Level1ObjectsPalette.data, DMA);
-    VDP_loadTileSet(&Level1Tiles, 1, DMA);
+    VDP_loadTileSet(&Level1Tiles, LEVEL1_TILE_INDEX, DMA);
 
     levelMap = MAP_create(
-        &Level1Map, BG_B, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, 1));
+        &Level1Map,
+        BG_B,
+        TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, LEVEL1_TILE_INDEX));
     if (levelMap == NULL)
         showError("LEVEL MAP ERROR");
     if (!loadCollisionData())

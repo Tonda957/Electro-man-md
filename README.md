@@ -17,7 +17,8 @@ bright accents; Jacek uses PAL1, with neutral suit shades converted to blue and
 silver while preserving the original skin colors. Interactive objects use
 PAL3 and their coordinates and teleport destinations come from the original
 level and sprite metadata. This requires the PyElectroMan source data in
-`reference_python/conversion/olddata`.
+`reference_python/conversion/olddata`. At runtime, level tiles start at SGDK's
+user tile index so the map preserves SGDK's reserved system tiles.
 
 The camera stays fixed within each original room and snaps to an adjacent room
 when Jacek crosses a room boundary. Rooms use the 320x224 Mega Drive screen
