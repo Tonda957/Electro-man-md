@@ -367,6 +367,7 @@ static void updatePlayer(s16 horizontalInput, bool jumpPressed)
 static void startShot(void)
 {
     shotActive = TRUE;
+    SPR_setVisibility(shotSprite, VISIBLE);
     shotVelocityX = facingRight ? 6 : -6;
     shotWorldX = playerX
         + (facingRight ? PLAYER_RIGHT_MUZZLE_X : PLAYER_LEFT_MUZZLE_X)
@@ -396,7 +397,7 @@ static void updateShot(u32 cameraX, u32 cameraY)
             shotWorldX, shotWorldY, 0, 0, SHOT_SIZE, SHOT_SIZE))
     {
         shotActive = FALSE;
-        SPR_setPosition(shotSprite, -32, -32);
+        SPR_setVisibility(shotSprite, HIDDEN);
         return;
     }
 }
@@ -460,7 +461,7 @@ static void beginTeleport(const u8* object)
     playerVelocityY = 0;
     playerOnGround = FALSE;
     shotActive = FALSE;
-    SPR_setPosition(shotSprite, -32, -32);
+    SPR_setVisibility(shotSprite, HIDDEN);
     animation = -1;
     animationFrame = 0;
     SPR_setAnim(playerSprite, ANIM_LEFT_STAND);
@@ -719,9 +720,10 @@ int main(bool hardReset)
     playerSprite = SPR_addSprite(
         &JacekSprite, playerX, playerY, spriteAttributes);
     shotSprite = SPR_addSprite(
-        &JacekShot, -32, -32, spriteAttributes);
+        &JacekShot, 0, 0, spriteAttributes);
     if (playerSprite == NULL || shotSprite == NULL)
         showError("SPRITE MEMORY ERROR");
+    SPR_setVisibility(shotSprite, HIDDEN);
     initialScreen = getPlayerScreen();
     updateVisibleObjects(initialScreen, cameraX, cameraY);
 
