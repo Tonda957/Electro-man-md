@@ -13,6 +13,7 @@
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
 #define LEVEL1_TILE_INDEX TILE_USERINDEX
 #define SHOT_SPRITE_SIZE 24
+#define SHOT_FRAME_DURATION 4
 #define PLAYER_LEFT_MUZZLE_X 2
 #define PLAYER_RIGHT_MUZZLE_X 23
 #define LEVEL_SCREEN_COLUMNS 13
@@ -80,12 +81,7 @@ static u8 shootingTimer;
 
 static Sprite* playerSprite;
 static Sprite* shotSprite;
-static const SpriteDefinition* const weaponShotSprites[4][2] = {
-    {&WeaponShot0Right, &WeaponShot0Left},
-    {&WeaponShot1Right, &WeaponShot1Left},
-    {&WeaponShot2Right, &WeaponShot2Left},
-    {&WeaponShot3Right, &WeaponShot3Left}
-};
+static const u8 shotFrameCounts[4] = {8, 4, 3, 2};
 static const u8 shotHitboxLeft[4][2] = {
     {5, 5}, {1, 6}, {1, 8}, {1, 11}
 };
@@ -98,6 +94,8 @@ static s16 shotWorldY;
 static s16 shotVelocityX;
 static u8 shotCooldown;
 static u8 shotWeaponLevel;
+static u8 shotFrame;
+static u8 shotFrameTimer;
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
@@ -386,15 +384,13 @@ static void startShot(void)
     const u8 direction = facingRight ? 0 : 1;
 
     shotWeaponLevel = weaponLevel;
-    shotSprite = SPR_addSprite(
-        weaponShotSprites[shotWeaponLevel][direction],
-        0,
-        0,
-        TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0));
-    if (shotSprite == NULL)
-        showError("SHOT SPRITE ERROR");
+    SPR_setAnim(shotSprite, shotWeaponLevel * 2 + direction);
+    SPR_setFrame(shotSprite, 0);
+    SPR_setVisibility(shotSprite, VISIBLE);
 
     shotActive = TRUE;
+    shotFrame = 0;
+    shotFrameTimer = 0;
     shotVelocityX = facingRight ? 6 : -6;
     shotWorldX = playerX
         + (facingRight ? PLAYER_RIGHT_MUZZLE_X : PLAYER_LEFT_MUZZLE_X)
@@ -410,11 +406,7 @@ static void startShot(void)
 static void endShot(void)
 {
     shotActive = FALSE;
-    if (shotSprite != NULL)
-    {
-        SPR_releaseSprite(shotSprite);
-        shotSprite = NULL;
-    }
+    SPR_setVisibility(shotSprite, HIDDEN);
 }
 
 static void updateShot(u32 cameraX, u32 cameraY)
@@ -444,6 +436,14 @@ static void updateShot(u32 cameraX, u32 cameraY)
     {
         endShot();
         return;
+    }
+
+    shotFrameTimer++;
+    if (shotFrameTimer >= SHOT_FRAME_DURATION)
+    {
+        shotFrameTimer = 0;
+        shotFrame = (shotFrame + 1) % shotFrameCounts[shotWeaponLevel];
+        SPR_setFrame(shotSprite, shotFrame);
     }
 }
 
@@ -759,8 +759,14 @@ int main(bool hardReset)
     SPR_init();
     playerSprite = SPR_addSprite(
         &JacekSprite, playerX, playerY, spriteAttributes);
-    if (playerSprite == NULL)
+    shotSprite = SPR_addSprite(
+        &WeaponShots,
+        0,
+        0,
+        TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0));
+    if (playerSprite == NULL || shotSprite == NULL)
         showError("SPRITE MEMORY ERROR");
+    SPR_setVisibility(shotSprite, HIDDEN);
     initialScreen = getPlayerScreen();
     updateVisibleObjects(initialScreen, cameraX, cameraY);
 

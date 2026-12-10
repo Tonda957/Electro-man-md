@@ -33,6 +33,12 @@ HERO_ANIMATIONS = (
     ((0, 1),),
     ((2, 3),),
 )
+WEAPON_SHOT_ANIMATIONS = (
+    (tuple(range(8, 16)), tuple(range(8, 16))),
+    (tuple(range(16, 20)), tuple(range(20, 24))),
+    (tuple(range(24, 27)), tuple(range(28, 31))),
+    ((32, 33), (34, 35)),
+)
 
 
 def sega_color(color):
@@ -304,11 +310,13 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
             raise ValueError(f"Interactive object references missing sprite {sprite_id}")
         histogram.update(color for color in sprite if color)
 
-    for sprite_id in (8, 16, 20, 24, 28, 32, 34):
-        sprite = weapon_sprites[sprite_id]
-        if sprite is None:
-            raise ValueError(f"Weapon sprite {sprite_id} is missing")
-        histogram.update(color for color in sprite if color)
+    for animation in WEAPON_SHOT_ANIMATIONS:
+        for frames in animation:
+            for sprite_id in frames:
+                sprite = weapon_sprites[sprite_id]
+                if sprite is None:
+                    raise ValueError(f"Weapon sprite {sprite_id} is missing")
+                histogram.update(color for color in sprite if color)
 
     colors = make_palette(source_palette, histogram)
     translation = make_translation(source_palette, colors)
@@ -382,24 +390,27 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
 
 def create_weapon_assets(sprites_dir, translation, palette, output_dir):
     weapon_sprites = read_sprite_set(sprites_dir / "weapons.ggs")
-    tiers = ((8, 8), (16, 20), (24, 28), (32, 34))
-    outputs = []
-
-    for weapon_level, (right_sprite, left_sprite) in enumerate(tiers):
-        for direction, sprite_id in (("right", right_sprite), ("left", left_sprite)):
-            sprite = weapon_sprites[sprite_id]
-            if sprite is None:
-                raise ValueError(f"Weapon sprite {sprite_id} is missing")
-            rows = []
+    frame_count = max(
+        len(frames)
+        for animation in WEAPON_SHOT_ANIMATIONS
+        for frames in animation
+    )
+    rows = []
+    for animation in WEAPON_SHOT_ANIMATIONS:
+        for frames in animation:
             for y in range(24):
-                row = sprite[y * 24:(y + 1) * 24]
-                if weapon_level == 0 and direction == "left":
-                    row = row[::-1]
-                rows.append(bytes(translation[color] if color else 0 for color in row))
-            path = output_dir / f"weapon_shot_{weapon_level}_{direction}.png"
-            write_indexed_png(path, 24, 24, rows, palette)
-            outputs.append(path)
-    return outputs
+                row = bytearray(frame_count * 24)
+                for frame, sprite_id in enumerate(frames):
+                    sprite = weapon_sprites[sprite_id]
+                    if sprite is None:
+                        raise ValueError(f"Weapon sprite {sprite_id} is missing")
+                    for x, color in enumerate(sprite[y * 24:(y + 1) * 24]):
+                        row[frame * 24 + x] = translation[color] if color else 0
+                rows.append(row)
+
+    path = output_dir / "weapon_shots.png"
+    write_indexed_png(path, frame_count * 24, len(rows), rows, palette)
+    return path
 
 
 def create_hero_assets(sprites_dir, source_palette, output_dir):
@@ -835,7 +846,7 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
         f"Wrote {object_path}, {object_palette_path}, {battery_path}, "
         f"{object_data_path}"
     )
-    print(f"Wrote {', '.join(str(path) for path in weapon_paths)}")
+    print(f"Wrote {weapon_paths}")
 
 
 def main():
