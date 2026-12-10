@@ -625,7 +625,194 @@ def write_indexed_png(path, width, height, rows, palette):
         write_chunk(output, b"IEND", b"")
 
 
-def convert(level_path, sprites_dir, palette_script, output_dir):
+def read_indexed_bmp(path):
+    data = path.read_bytes()
+    if data[:2] != b"BM" or len(data) < 54:
+        raise ValueError(f"Not a supported Windows bitmap: {path}")
+
+    pixel_offset = struct.unpack_from("<I", data, 10)[0]
+    header_size = struct.unpack_from("<I", data, 14)[0]
+    if header_size < 40:
+        raise ValueError(f"Unsupported bitmap header in {path}")
+
+    width, signed_height = struct.unpack_from("<ii", data, 18)
+    planes, bit_count = struct.unpack_from("<HH", data, 26)
+    compression = struct.unpack_from("<I", data, 30)[0]
+    colors_used = struct.unpack_from("<I", data, 46)[0]
+    if width <= 0 or signed_height == 0 or planes != 1 \
+            or bit_count != 8 or compression != 0:
+        raise ValueError(f"Expected an uncompressed 8-bit bitmap: {path}")
+
+    height = abs(signed_height)
+    palette_count = colors_used or 256
+    palette_offset = 14 + header_size
+    palette = [(0, 0, 0)] * 256
+    for index in range(palette_count):
+        offset = palette_offset + index * 4
+        if offset + 4 > len(data):
+            raise ValueError(f"Truncated bitmap palette: {path}")
+        blue, green, red = data[offset:offset + 3]
+        palette[index] = (red, green, blue)
+
+    row_stride = (width + 3) & ~3
+    rows = []
+    for row_index in range(height):
+        source_y = height - row_index - 1 if signed_height > 0 else row_index
+        start = pixel_offset + source_y * row_stride
+        end = start + width
+        if end > len(data):
+            raise ValueError(f"Truncated bitmap pixels: {path}")
+        rows.append(data[start:end])
+    return width, height, palette, rows
+
+
+def make_rgb_palette(color_counts):
+    colors = list(color_counts)
+    if not colors:
+        return [(0, 0, 0)] * 15
+
+    selected = [max(colors, key=color_counts.get)]
+
+    def distance(first, second):
+        return sum((first[channel] - second[channel]) ** 2 for channel in range(3))
+
+    while len(selected) < min(15, len(colors)):
+        candidate = max(
+            (color for color in colors if color not in selected),
+            key=lambda color: sum(
+                count * max(
+                    0,
+                    min(distance(source, chosen) for chosen in selected)
+                    - distance(source, color),
+                )
+                for source, count in color_counts.items()
+            ),
+        )
+        selected.append(candidate)
+
+    while len(selected) < 15:
+        selected.append(selected[-1])
+    return selected
+
+
+def nearest_palette_index(color, palette):
+    return min(
+        range(len(palette)),
+        key=lambda index: sum(
+            (color[channel] - palette[index][channel]) ** 2
+            for channel in range(3)
+        ),
+    )
+
+
+def create_intro_assets(data_dir, sprites_dir, source_palette, output_dir):
+    title_images = [
+        read_indexed_bmp(data_dir / "tit1.bmp"),
+        read_indexed_bmp(data_dir / "tit2.bmp"),
+    ]
+    title_color_counts = Counter()
+    for width, height, bmp_palette, rows in title_images:
+        if (width, height) != (320, 200):
+            raise ValueError("Original title bitmaps must be 320x200")
+        for row in rows:
+            title_color_counts.update(
+                sega_color(bmp_palette[index]) for index in row
+            )
+
+    title_colors = make_rgb_palette(title_color_counts)
+    title_palette = [(0, 0, 0)] + title_colors
+    title_paths = []
+    for title_index, (_, height, bmp_palette, rows) in enumerate(title_images, 1):
+        color_translation = bytes(
+            nearest_palette_index(color, title_palette)
+            for color in bmp_palette
+        )
+        output_rows = [bytes(320) for _ in range((224 - height) // 2)]
+        output_rows.extend(
+            bytes(color_translation[index] for index in row)
+            for row in rows
+        )
+        output_rows.extend(
+            bytes(320) for _ in range(224 - len(output_rows))
+        )
+        title_path = output_dir / f"title{title_index}.png"
+        write_indexed_png(
+            title_path, 320, 224, output_rows, title_palette
+        )
+        title_paths.append(title_path)
+
+    info_sprites = read_sprite_set(sprites_dir / "info.ggs")
+    frame_ids = (12, 13, 14, 15)
+    if any(info_sprites[index] is None for index in frame_ids):
+        raise ValueError("Original loading animation sprites are incomplete")
+
+    loading_histogram = Counter(
+        color
+        for frame in frame_ids
+        for color in info_sprites[frame]
+        if color
+    )
+    loading_colors = make_palette(source_palette, loading_histogram)
+    loading_palette = [(0, 0, 0)] + loading_colors
+    loading_translation = make_translation(source_palette, loading_colors)
+
+    def translated_sprite(sprite):
+        return bytes(
+            loading_translation[color] if color else 0 for color in sprite
+        )
+
+    loading_sprite_path = output_dir / "loading_sprites.png"
+    sprite_rows = []
+    for y in range(24):
+        row = bytearray(24 * len(frame_ids))
+        for frame, sprite_id in enumerate(frame_ids):
+            sprite = translated_sprite(info_sprites[sprite_id])
+            row[frame * 24:(frame + 1) * 24] = \
+                sprite[y * 24:(y + 1) * 24]
+        sprite_rows.append(row)
+    write_indexed_png(
+        loading_sprite_path, 24 * len(frame_ids), 24,
+        sprite_rows, loading_palette
+    )
+
+    loading_row = bytearray(320 * 24)
+
+    def draw_loading_sprite(sprite_id, x):
+        sprite = translated_sprite(info_sprites[sprite_id])
+        for y in range(24):
+            for sprite_x in range(24):
+                target_x = x + sprite_x
+                color = sprite[y * 24 + sprite_x]
+                if 0 <= target_x < 320 and color:
+                    loading_row[y * 320 + target_x] = \
+                        color
+
+    for x in range(24, 14 * 24, 24):
+        draw_loading_sprite(15, x)
+    draw_loading_sprite(14, 13 * 24 - 6)
+
+    loading_row_path = output_dir / "loading_row.png"
+    write_indexed_png(
+        loading_row_path, 320, 24,
+        (
+            loading_row[y * 320:(y + 1) * 320]
+            for y in range(24)
+        ),
+        loading_palette,
+    )
+    loading_palette_path = output_dir / "loading_palette.png"
+    write_indexed_png(
+        loading_palette_path, 16, 1, [range(16)], loading_palette
+    )
+    return (
+        title_paths,
+        loading_row_path,
+        loading_sprite_path,
+        loading_palette_path,
+    )
+
+
+def convert(level_path, sprites_dir, palette_script, output_dir, data_dir):
     names, _, screens = read_level(level_path)
     sprite_sets = [
         read_sprite_set(sprites_dir / f"{name}.ggs") for name in names
@@ -641,6 +828,9 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
         object_frames,
         weapon_paths,
     ) = create_level_objects(level_path, sprites_dir, source_palette, output_dir)
+    intro_paths = create_intro_assets(
+        data_dir, sprites_dir, source_palette, output_dir
+    )
 
     active_screens = [index for index, screen in enumerate(screens) if screen is not None]
     if not active_screens:
@@ -841,6 +1031,7 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
         )
         print(f"PAL{group}: {colors}")
     print(f"Wrote {hero_path} and {hero_palette_path}")
+    print(f"Wrote {intro_paths}")
     print(f"Wrote {collision_path} ({collision_path.stat().st_size} bytes)")
     print(
         f"Wrote {object_path}, {object_palette_path}, {battery_path}, "
@@ -876,8 +1067,20 @@ def main():
         default=repository / "res/gfx",
         help="Directory for generated SGDK resources",
     )
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=repository / "reference_python/data",
+        help="Directory containing the original title bitmaps",
+    )
     args = parser.parse_args()
-    convert(args.level, args.sprites_dir, args.palette_script, args.output_dir)
+    convert(
+        args.level,
+        args.sprites_dir,
+        args.palette_script,
+        args.output_dir,
+        args.data_dir,
+    )
 
 
 if __name__ == "__main__":

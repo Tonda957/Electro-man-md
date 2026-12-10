@@ -12,7 +12,10 @@ both `rom.bin` and `electroman.md`.
 
 Run `make assets` to regenerate the indexed map, tile atlas, palettes, Jacek's
 animation sheet, Level 1 collision map, interactive objects, battery sprites,
-and four original weapon-shot tiers in `res/gfx/`. Level backgrounds use PAL0
+four original weapon-shot tiers, the two title screens, and the original
+loading animation in `res/gfx/`. At startup the loading animation appears
+briefly, then the original title images alternate until Start, A, B, or C is
+pressed. Level backgrounds use PAL0
 for structural colors and PAL2 for bright accents; Jacek uses PAL1, with
 neutral suit shades converted to blue and silver while preserving the original
 skin colors. Interactive objects, batteries, and weapon shots use PAL3; their
@@ -25,8 +28,10 @@ overlap sprite graphics or overfill the DMA queue.
 
 The camera stays fixed within each original room and snaps to an adjacent room
 when Jacek crosses a room boundary; map scrolling is only submitted when that
-room changes. Visible interactive objects animate within their sprite
-animation's available frames. Rooms use the 320x224 Mega Drive screen
+room changes. Visible interactive objects use the original level's assigned
+sprite frames and remain static.
+Collecting batteries raises the weapon through its four shot tiers in order.
+Rooms use the 320x224 Mega Drive screen
 size, with the original 13x8 level cells centered inside each room. Solid
 collision shapes are indexed in global level-cell coordinates, so collision
 checks include neighboring rooms at screen boundaries; downward movement also

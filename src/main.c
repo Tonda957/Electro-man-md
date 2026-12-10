@@ -15,7 +15,6 @@
 #define LEVEL1_TILE_INDEX (TILE_USERINDEX + SPRITE_VRAM_TILE_COUNT)
 #define SHOT_SPRITE_SIZE 24
 #define SHOT_ANIMATION_FRAME_DELAY 2
-#define OBJECT_ANIMATION_FRAME_DELAY 8
 #define PLAYER_LEFT_MUZZLE_X 2
 #define PLAYER_RIGHT_MUZZLE_X 23
 #define LEVEL_SCREEN_COLUMNS 13
@@ -101,9 +100,7 @@ static u8 shotAnimationTimer;
 static const u8 shotAnimationFrameCounts[4] = {8, 4, 3, 2};
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
-static u16 visibleObjectFrames[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
-static u8 visibleObjectAnimationTimer;
 static u16 visibleScreen = 0xFFFF;
 
 static void showError(const char* message);
@@ -727,6 +724,83 @@ static void addressErrorHandler(void)
     showHardwareError("ADDRESS ERROR - 68000");
 }
 
+static void drawTitleImage(const Image* image)
+{
+    VDP_drawImageEx(
+        BG_A,
+        image,
+        TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, LEVEL1_TILE_INDEX),
+        0,
+        0,
+        TRUE,
+        FALSE);
+}
+
+static void showTitleScreen(void)
+{
+    const u16 titleButtons = BUTTON_START | BUTTON_A | BUTTON_B | BUTTON_C;
+    u16 previousJoy = JOY_readJoypad(JOY_1);
+    u16 frameTimer = 0;
+    bool showingFirstTitle = TRUE;
+
+    drawTitleImage(&ElectroManTitle1);
+    VDP_clearPlane(BG_B, TRUE);
+    while (TRUE)
+    {
+        const u16 joy = JOY_readJoypad(JOY_1);
+
+        if ((joy & titleButtons) && !(previousJoy & titleButtons))
+            return;
+
+        previousJoy = joy;
+        frameTimer++;
+        if (frameTimer >= 120)
+        {
+            frameTimer = 0;
+            showingFirstTitle = !showingFirstTitle;
+            drawTitleImage(
+                showingFirstTitle ? &ElectroManTitle1 : &ElectroManTitle2);
+        }
+        SYS_doVBlankProcess();
+    }
+}
+
+static void showLoadingScreen(void)
+{
+    const u16 spriteAttributes =
+        TILE_ATTR_FULL(PAL0, TRUE, FALSE, FALSE, 0);
+    Sprite* indicator;
+    u8 frame;
+
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+    PAL_setPalette(PAL0, LoadingPalette.data, CPU);
+    VDP_drawImageEx(
+        BG_B,
+        &LoadingRow,
+        TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, LEVEL1_TILE_INDEX),
+        0,
+        24,
+        TRUE,
+        TRUE);
+
+    indicator = SPR_addSprite(
+        &LoadingSprites, 12 * 24 - 6, 8 * 24, spriteAttributes);
+    if (indicator == NULL)
+        showError("LOADING SPRITE ERROR");
+
+    for (frame = 0; frame < 24; frame++)
+    {
+        if ((frame % 3) == 0)
+            SPR_setFrame(indicator, (frame / 3) & 1);
+        SPR_update();
+        SYS_doVBlankProcess();
+    }
+
+    SPR_releaseSprite(indicator);
+    SPR_update();
+}
+
 static void releaseVisibleObjects(void)
 {
     u8 index;
@@ -738,48 +812,6 @@ static void releaseVisibleObjects(void)
         visibleObjectSprites[index] = NULL;
     }
     visibleObjectCount = 0;
-}
-
-static void animateVisibleObjects(void)
-{
-    u8 index;
-
-    visibleObjectAnimationTimer++;
-    if (visibleObjectAnimationTimer < OBJECT_ANIMATION_FRAME_DELAY)
-        return;
-
-    visibleObjectAnimationTimer = 0;
-    for (index = 0; index < visibleObjectCount; index++)
-    {
-        const u8* object = getLevelObject(visibleObjectIndices[index]);
-        const SpriteDefinition* definition;
-        const Animation* objectAnimation;
-        const u8 animationRow = 0;
-        u16 frame;
-
-        if (object == NULL)
-            showError("LEVEL OBJECT DATA ERROR");
-        if (visibleObjectSprites[index] == NULL)
-            continue;
-
-        definition = getObjectType(object) == OBJECT_TYPE_BATTERY
-            ? &Level1Batteries : &Level1Objects;
-        if (definition->numAnimation <= animationRow
-            || definition->animations == NULL)
-            showError("OBJECT ANIMATION ERROR");
-
-        objectAnimation = definition->animations[animationRow];
-        if (objectAnimation == NULL || objectAnimation->numFrame == 0
-            || visibleObjectFrames[index] >= objectAnimation->numFrame)
-            showError("OBJECT ANIMATION ERROR");
-
-        frame = visibleObjectFrames[index] + 1;
-        if (frame >= objectAnimation->numFrame)
-            frame = 0;
-        visibleObjectFrames[index] = frame;
-        SPR_setAnim(visibleObjectSprites[index], animationRow);
-        SPR_setFrame(visibleObjectSprites[index], frame);
-    }
 }
 
 static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
@@ -833,7 +865,6 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
                 showError("OBJECT ANIMATION ERROR");
             SPR_setAnim(sprite, 0);
             SPR_setFrame(sprite, object[4]);
-            visibleObjectFrames[visibleObjectCount] = object[4];
         }
         visibleObjectSprites[visibleObjectCount] = sprite;
         visibleObjectIndices[visibleObjectCount] = objectIndex;
@@ -999,6 +1030,10 @@ int main(bool hardReset)
     VDP_setScreenWidth320();
     VDP_setScreenHeight224();
     SPR_initEx(SPRITE_VRAM_TILE_COUNT);
+    showLoadingScreen();
+    showTitleScreen();
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
     PAL_setPalette(PAL0, Level1Palette0.data, CPU);
     PAL_setPalette(PAL1, JacekPalette.data, CPU);
     PAL_setPalette(PAL2, Level1Palette2.data, CPU);
@@ -1072,7 +1107,6 @@ int main(bool hardReset)
         cameraY = (initialScreen / 16) * LEVEL_SCREEN_HEIGHT;
         updateShot(cameraX, cameraY);
         updateVisibleObjects(initialScreen, cameraX, cameraY);
-        animateVisibleObjects();
 
         if (cameraX != previousCameraX || cameraY != previousCameraY)
         {

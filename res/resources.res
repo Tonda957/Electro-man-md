@@ -8,5 +8,10 @@ SPRITE JacekSprite "gfx/jacek.png" 3 6 FAST 0 NONE SPRITE
 SPRITE Level1Objects "gfx/level1_objects.png" 3 3 FAST 0 NONE SPRITE
 SPRITE Level1Batteries "gfx/level1_batteries.png" 3 3 FAST 0 NONE SPRITE
 SPRITE WeaponShots "gfx/weapon_shots.png" 3 3 FAST 0 NONE SPRITE
+IMAGE ElectroManTitle1 "gfx/title1.png" NONE
+IMAGE ElectroManTitle2 "gfx/title2.png" NONE
+IMAGE LoadingRow "gfx/loading_row.png" NONE
+PALETTE LoadingPalette "gfx/loading_palette.png"
+SPRITE LoadingSprites "gfx/loading_sprites.png" 3 3 FAST 0 NONE SPRITE
 BIN Level1Collision "gfx/level1_collision.bin" 2 2 0 NONE FALSE
 BIN Level1ObjectData "gfx/level1_objects.bin" 2 2 0 NONE FALSE
