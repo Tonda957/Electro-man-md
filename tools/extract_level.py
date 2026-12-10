@@ -214,6 +214,7 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
     metadata = []
     for name in names:
         metadata.extend(read_sprite_metadata(sprites_dir / f"{name}.ggs"))
+    weapon_sprites = read_sprite_set(sprites_dir / "weapons.ggs")
 
     objects = []
     seen_objects = set()
@@ -265,6 +266,9 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
                 elif action == 15:
                     add_object(6, screen_number, cell % SCREEN_COLUMNS,
                                cell // SCREEN_COLUMNS, sprite_id)
+                elif touch == 1:
+                    add_object(1, screen_number, cell % SCREEN_COLUMNS,
+                               cell // SCREEN_COLUMNS, sprite_id)
                 elif flags & 0x40 and touch == 5:
                     add_object(5, screen_number, cell % SCREEN_COLUMNS,
                                cell // SCREEN_COLUMNS, sprite_id)
@@ -291,12 +295,19 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
 
         records.append((touch, screen, x, y, sprite_id, *target))
 
-    sprite_ids = sorted({obj[4] for obj in objects})
+    battery_ids = sorted({obj[4] for obj in objects if obj[0] == 1})
+    sprite_ids = sorted({obj[4] for obj in objects if obj[0] != 1})
     histogram = Counter()
-    for sprite_id in sprite_ids:
+    for sprite_id in sprite_ids + battery_ids:
         sprite = sprite_sets[sprite_id // SPRITES_PER_SET][sprite_id % SPRITES_PER_SET]
         if sprite is None:
             raise ValueError(f"Interactive object references missing sprite {sprite_id}")
+        histogram.update(color for color in sprite if color)
+
+    for sprite_id in (8, 16, 20, 24, 28, 32, 34):
+        sprite = weapon_sprites[sprite_id]
+        if sprite is None:
+            raise ValueError(f"Weapon sprite {sprite_id} is missing")
         histogram.update(color for color in sprite if color)
 
     colors = make_palette(source_palette, histogram)
@@ -305,6 +316,10 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
     object_frames = {
         sprite_id: frame for frame, sprite_id in enumerate(sprite_ids)
     }
+    battery_frames = {
+        sprite_id: frame for frame, sprite_id in enumerate(battery_ids)
+    }
+    object_frames.update(battery_frames)
 
     def object_rows():
         for y in range(24):
@@ -318,11 +333,28 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
 
     object_path = output_dir / "level1_objects.png"
     palette_path = output_dir / "level1_objects_pal3.png"
+    battery_path = output_dir / "level1_batteries.png"
     data_path = output_dir / "level1_objects.bin"
+    battery_sprites = [
+        sprite_sets[sprite_id // SPRITES_PER_SET][sprite_id % SPRITES_PER_SET]
+        for sprite_id in battery_ids
+    ]
     write_indexed_png(
         object_path, len(sprite_ids) * 24, 24, object_rows(), palette
     )
     write_indexed_png(palette_path, 16, 1, [range(16)], palette)
+    write_indexed_png(
+        battery_path,
+        len(battery_ids) * 24,
+        24,
+        (
+            bytes(translation[color] if color else 0
+                  for sprite in battery_sprites
+                  for color in sprite[y * 24:(y + 1) * 24])
+            for y in range(24)
+        ),
+        palette,
+    )
     data_path.write_bytes(
         struct.pack("<H", len(records))
         + b"".join(
@@ -335,7 +367,39 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
             for record in records
         )
     )
-    return object_path, palette_path, data_path, object_frames
+    weapon_paths = create_weapon_assets(
+        sprites_dir, translation, palette, output_dir
+    )
+    return (
+        object_path,
+        palette_path,
+        battery_path,
+        data_path,
+        object_frames,
+        weapon_paths,
+    )
+
+
+def create_weapon_assets(sprites_dir, translation, palette, output_dir):
+    weapon_sprites = read_sprite_set(sprites_dir / "weapons.ggs")
+    tiers = ((8, 8), (16, 20), (24, 28), (32, 34))
+    outputs = []
+
+    for weapon_level, (right_sprite, left_sprite) in enumerate(tiers):
+        for direction, sprite_id in (("right", right_sprite), ("left", left_sprite)):
+            sprite = weapon_sprites[sprite_id]
+            if sprite is None:
+                raise ValueError(f"Weapon sprite {sprite_id} is missing")
+            rows = []
+            for y in range(24):
+                row = sprite[y * 24:(y + 1) * 24]
+                if weapon_level == 0 and direction == "left":
+                    row = row[::-1]
+                rows.append(bytes(translation[color] if color else 0 for color in row))
+            path = output_dir / f"weapon_shot_{weapon_level}_{direction}.png"
+            write_indexed_png(path, 24, 24, rows, palette)
+            outputs.append(path)
+    return outputs
 
 
 def create_hero_assets(sprites_dir, source_palette, output_dir):
@@ -389,17 +453,7 @@ def create_hero_assets(sprites_dir, source_palette, output_dir):
     palette_path = output_dir / "jacek_pal1.png"
     write_indexed_png(palette_path, 16, 1, [range(16)], palette)
 
-    shot_color = max(range(1, 16), key=lambda index: sum(palette[index]))
-    shot_rows = [bytearray(8) for _ in range(8)]
-    for y in range(2, 6):
-        for x in range(1, 7):
-            shot_rows[y][x] = shot_color
-    for x in range(2, 6):
-        shot_rows[1][x] = shot_color
-        shot_rows[6][x] = shot_color
-    shot_path = output_dir / "jacek_shot.png"
-    write_indexed_png(shot_path, 8, 8, shot_rows, palette)
-    return hero_path, palette_path, shot_path
+    return hero_path, palette_path
 
 
 def create_collision_map(level_path, sprites_dir, output_dir):
@@ -568,9 +622,14 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
     sprites = sprite_sets[0] + sprite_sets[1]
     source_palette = read_palette(palette_script)
     output_dir.mkdir(parents=True, exist_ok=True)
-    object_path, object_palette_path, object_data_path, object_frames = (
-        create_level_objects(level_path, sprites_dir, source_palette, output_dir)
-    )
+    (
+        object_path,
+        object_palette_path,
+        battery_path,
+        object_data_path,
+        object_frames,
+        weapon_paths,
+    ) = create_level_objects(level_path, sprites_dir, source_palette, output_dir)
 
     active_screens = [index for index, screen in enumerate(screens) if screen is not None]
     if not active_screens:
@@ -754,7 +813,7 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
     palette2_path = output_dir / "level1_pal2.png"
     write_indexed_png(palette0_path, 16, 1, [range(16)], palette0)
     write_indexed_png(palette2_path, 16, 1, [range(16)], palette2)
-    hero_path, hero_palette_path, shot_path = create_hero_assets(
+    hero_path, hero_palette_path = create_hero_assets(
         sprites_dir, source_palette, output_dir
     )
     collision_path = create_collision_map(level_path, sprites_dir, output_dir)
@@ -770,11 +829,13 @@ def convert(level_path, sprites_dir, palette_script, output_dir):
             for index, color in enumerate(palette)
         )
         print(f"PAL{group}: {colors}")
-    print(f"Wrote {hero_path}, {hero_palette_path}, and {shot_path}")
+    print(f"Wrote {hero_path} and {hero_palette_path}")
     print(f"Wrote {collision_path} ({collision_path.stat().st_size} bytes)")
     print(
-        f"Wrote {object_path}, {object_palette_path}, and {object_data_path}"
+        f"Wrote {object_path}, {object_palette_path}, {battery_path}, "
+        f"{object_data_path}"
     )
+    print(f"Wrote {', '.join(str(path) for path in weapon_paths)}")
 
 
 def main():

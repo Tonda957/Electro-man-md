@@ -12,7 +12,7 @@
 #define SCREEN_SEAM_SUPPORT_RANGE 8
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
 #define LEVEL1_TILE_INDEX TILE_USERINDEX
-#define SHOT_SIZE 8
+#define SHOT_SPRITE_SIZE 24
 #define PLAYER_LEFT_MUZZLE_X 2
 #define PLAYER_RIGHT_MUZZLE_X 23
 #define LEVEL_SCREEN_COLUMNS 13
@@ -25,8 +25,10 @@
 #define MAX_SCREEN_OBJECTS 32
 #define OBJECT_RECORD_SIZE 8
 #define OBJECT_TYPE_TELEPORT 2
+#define OBJECT_TYPE_BATTERY 1
 #define OBJECT_TYPE_DISK 5
 #define OBJECT_TYPE_EXIT 6
+#define MAX_WEAPON_LEVEL 3
 #define TELEPORT_DURATION 42
 #define TELEPORT_HALF_DURATION (TELEPORT_DURATION / 2)
 #define TELEPORT_FRAME_DURATION 4
@@ -59,6 +61,7 @@ static const u8* levelObjects;
 static u16 levelObjectCount;
 static bool collectedObjects[MAX_LEVEL_OBJECTS];
 static u8 collectedDiskCount;
+static u8 weaponLevel;
 static bool levelComplete;
 
 static s16 playerX = 12;
@@ -77,15 +80,30 @@ static u8 shootingTimer;
 
 static Sprite* playerSprite;
 static Sprite* shotSprite;
+static const SpriteDefinition* const weaponShotSprites[4][2] = {
+    {&WeaponShot0Right, &WeaponShot0Left},
+    {&WeaponShot1Right, &WeaponShot1Left},
+    {&WeaponShot2Right, &WeaponShot2Left},
+    {&WeaponShot3Right, &WeaponShot3Left}
+};
+static const u8 shotHitboxLeft[4][2] = {
+    {5, 5}, {1, 6}, {1, 8}, {1, 11}
+};
+static const u8 shotHitboxTop[4] = {11, 8, 9, 10};
+static const u8 shotHitboxWidth[4] = {14, 17, 15, 12};
+static const u8 shotHitboxHeight[4] = {2, 8, 5, 3};
 static bool shotActive;
 static s16 shotWorldX;
 static s16 shotWorldY;
 static s16 shotVelocityX;
 static u8 shotCooldown;
+static u8 shotWeaponLevel;
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
 static u16 visibleScreen = 0xFFFF;
+
+static void showError(const char* message);
 
 static u16 readLittleEndian16(const u8* data)
 {
@@ -365,21 +383,45 @@ static void updatePlayer(s16 horizontalInput, bool jumpPressed)
 
 static void startShot(void)
 {
+    const u8 direction = facingRight ? 0 : 1;
+
+    shotWeaponLevel = weaponLevel;
+    shotSprite = SPR_addSprite(
+        weaponShotSprites[shotWeaponLevel][direction],
+        0,
+        0,
+        TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0));
+    if (shotSprite == NULL)
+        showError("SHOT SPRITE ERROR");
+
     shotActive = TRUE;
-    SPR_setVisibility(shotSprite, VISIBLE);
     shotVelocityX = facingRight ? 6 : -6;
     shotWorldX = playerX
         + (facingRight ? PLAYER_RIGHT_MUZZLE_X : PLAYER_LEFT_MUZZLE_X)
-        - SHOT_SIZE / 2;
-    shotWorldY = playerY + PLAYER_HEIGHT / 2 - SHOT_SIZE / 2;
+        - shotHitboxLeft[shotWeaponLevel][direction]
+        - shotHitboxWidth[shotWeaponLevel] / 2;
+    shotWorldY = playerY + PLAYER_HEIGHT / 2
+        - shotHitboxTop[shotWeaponLevel]
+        - shotHitboxHeight[shotWeaponLevel] / 2;
     shotCooldown = 8;
     shootingTimer = 8;
+}
+
+static void endShot(void)
+{
+    shotActive = FALSE;
+    if (shotSprite != NULL)
+    {
+        SPR_releaseSprite(shotSprite);
+        shotSprite = NULL;
+    }
 }
 
 static void updateShot(u32 cameraX, u32 cameraY)
 {
     const s16 screenLeft = (s16)cameraX;
     const s16 screenTop = (s16)cameraY;
+    const u8 direction = (shotVelocityX > 0) ? 0 : 1;
 
     if (shotCooldown > 0)
         shotCooldown--;
@@ -390,13 +432,17 @@ static void updateShot(u32 cameraX, u32 cameraY)
     shotWorldX += shotVelocityX;
     if (shotWorldX < screenLeft
         || shotWorldY < screenTop
-        || shotWorldX + SHOT_SIZE > screenLeft + LEVEL_SCREEN_WIDTH
-        || shotWorldY + SHOT_SIZE > screenTop + LEVEL_SCREEN_HEIGHT
+        || shotWorldX + SHOT_SPRITE_SIZE > screenLeft + LEVEL_SCREEN_WIDTH
+        || shotWorldY + SHOT_SPRITE_SIZE > screenTop + LEVEL_SCREEN_HEIGHT
         || rectangleHitsSolid(
-            shotWorldX, shotWorldY, 0, 0, SHOT_SIZE, SHOT_SIZE))
+            shotWorldX + shotHitboxLeft[shotWeaponLevel][direction],
+            shotWorldY + shotHitboxTop[shotWeaponLevel],
+            0,
+            0,
+            shotHitboxWidth[shotWeaponLevel],
+            shotHitboxHeight[shotWeaponLevel]))
     {
-        shotActive = FALSE;
-        SPR_setVisibility(shotSprite, HIDDEN);
+        endShot();
         return;
     }
 }
@@ -459,8 +505,7 @@ static void beginTeleport(const u8* object)
     playerState = STATE_TELEPORT;
     playerVelocityY = 0;
     playerOnGround = FALSE;
-    shotActive = FALSE;
-    SPR_setVisibility(shotSprite, HIDDEN);
+    endShot();
     animation = -1;
     animationFrame = 0;
     SPR_setAnim(playerSprite, ANIM_LEFT_STAND);
@@ -545,7 +590,8 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             showError("TOO MANY ROOM OBJECTS");
 
         sprite = SPR_addSprite(
-            &Level1Objects,
+            (getObjectType(object) == OBJECT_TYPE_BATTERY)
+                ? &Level1Batteries : &Level1Objects,
             getObjectWorldX(object) - cameraX,
             getObjectWorldY(object) - cameraY,
             objectAttributes);
@@ -617,15 +663,6 @@ static u16 getPlayerScreen(void)
     return screenRow * 16 + screenColumn;
 }
 
-static void updateDiskCounter(void)
-{
-    static const char* const messages[] = {
-        "DISKS 0/3", "DISKS 1/3", "DISKS 2/3", "DISKS 3/3"
-    };
-
-    VDP_drawText(messages[collectedDiskCount], 1, 1);
-}
-
 static void interactWithLevel(u16 screenNumber, bool downHeld)
 {
     u16 objectIndex;
@@ -634,17 +671,22 @@ static void interactWithLevel(u16 screenNumber, bool downHeld)
     {
         const u8* object = getLevelObject(objectIndex);
 
+        const u8 objectType = getObjectType(object);
+
         if (getObjectScreen(object) != screenNumber
             || collectedObjects[objectIndex]
-            || getObjectType(object) != OBJECT_TYPE_DISK
+            || (objectType != OBJECT_TYPE_DISK
+                && objectType != OBJECT_TYPE_BATTERY)
             || !playerTouchesObject(object))
             continue;
 
         collectedObjects[objectIndex] = TRUE;
         removeVisibleObject(objectIndex);
-        if (collectedDiskCount < 3)
+        if (objectType == OBJECT_TYPE_DISK && collectedDiskCount < 3)
             collectedDiskCount++;
-        updateDiskCounter();
+        else if (objectType == OBJECT_TYPE_BATTERY
+                 && weaponLevel < MAX_WEAPON_LEVEL)
+            weaponLevel++;
     }
 
     if (!downHeld)
@@ -674,11 +716,6 @@ static void interactWithLevel(u16 screenNumber, bool downHeld)
             if (collectedDiskCount == 3)
             {
                 levelComplete = TRUE;
-                VDP_drawText("LEVEL COMPLETE", 1, 2);
-            }
-            else
-            {
-                VDP_drawText("COLLECT ALL DISKS", 1, 2);
             }
             return;
         }
@@ -699,11 +736,11 @@ int main(bool hardReset)
 
     VDP_setScreenWidth320();
     VDP_setScreenHeight224();
-    PAL_setPalette(PAL0, Level1Palette0.data, DMA);
-    PAL_setPalette(PAL1, JacekPalette.data, DMA);
-    PAL_setPalette(PAL2, Level1Palette2.data, DMA);
-    PAL_setPalette(PAL3, Level1ObjectsPalette.data, DMA);
-    VDP_loadTileSet(&Level1Tiles, LEVEL1_TILE_INDEX, DMA);
+    PAL_setPalette(PAL0, Level1Palette0.data, CPU);
+    PAL_setPalette(PAL1, JacekPalette.data, CPU);
+    PAL_setPalette(PAL2, Level1Palette2.data, CPU);
+    PAL_setPalette(PAL3, Level1ObjectsPalette.data, CPU);
+    VDP_loadTileSet(&Level1Tiles, LEVEL1_TILE_INDEX, CPU);
 
     initialScreen = getPlayerScreen();
     cameraX = (initialScreen % 16) * LEVEL_SCREEN_WIDTH;
@@ -719,16 +756,11 @@ int main(bool hardReset)
         showError("COLLISION DATA ERROR");
     if (!loadLevelObjects())
         showError("LEVEL OBJECT DATA ERROR");
-    VDP_drawText("DISKS 0/3", 1, 1);
-
     SPR_init();
     playerSprite = SPR_addSprite(
         &JacekSprite, playerX, playerY, spriteAttributes);
-    shotSprite = SPR_addSprite(
-        &JacekShot, 0, 0, spriteAttributes);
-    if (playerSprite == NULL || shotSprite == NULL)
+    if (playerSprite == NULL)
         showError("SPRITE MEMORY ERROR");
-    SPR_setVisibility(shotSprite, HIDDEN);
     initialScreen = getPlayerScreen();
     updateVisibleObjects(initialScreen, cameraX, cameraY);
 

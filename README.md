@@ -11,14 +11,16 @@ original data and compile with `zerasul/sgdk:latest`. The output is saved as
 both `rom.bin` and `electroman.md`.
 
 Run `make assets` to regenerate the indexed map, tile atlas, palettes, Jacek's
-animation sheet, Level 1 collision map, and dynamic interactive-object assets
-in `res/gfx/`. Level backgrounds use PAL0 for structural colors and PAL2 for
-bright accents; Jacek uses PAL1, with neutral suit shades converted to blue and
-silver while preserving the original skin colors. Interactive objects use
-PAL3 and their coordinates and teleport destinations come from the original
-level and sprite metadata. This requires the PyElectroMan source data in
+animation sheet, Level 1 collision map, interactive objects, battery sprites,
+and four original weapon-shot tiers in `res/gfx/`. Level backgrounds use PAL0
+for structural colors and PAL2 for bright accents; Jacek uses PAL1, with
+neutral suit shades converted to blue and silver while preserving the original
+skin colors. Interactive objects, batteries, and weapon shots use PAL3; their
+art and battery coordinates come from the original level and sprite metadata.
+This requires the PyElectroMan source data in
 `reference_python/conversion/olddata`. At runtime, level tiles start at SGDK's
-user tile index so the map preserves SGDK's reserved system tiles.
+user tile index and are loaded with the CPU so the map preserves SGDK's
+reserved system tiles without overfilling the DMA queue.
 
 The camera stays fixed within each original room and snaps to an adjacent room
 when Jacek crosses a room boundary. Rooms use the 320x224 Mega Drive screen
@@ -29,7 +31,9 @@ uses the horizontal seam support when landing across the narrow room margin.
 The jump arc reaches about 55 pixels, and shots spawn at the muzzle and are
 removed as soon as they leave the current screen. On Level 1, use
 Left/Right to run, A or C to jump, B to shoot, and Down while grounded and
-touching a teleporter to activate it. Portal pairs and destinations follow
+touching a teleporter to activate it. Collect original battery pickups to
+upgrade through four shot strengths, from the starting impulse to the strongest
+weapon. Portal pairs and destinations follow
 PyElectroMan's nearest-portal-above rule at the same X coordinate, including
 vertical wraparound. Teleporting plays the original dematerialization and
 rematerialization animation over 42 frames (about 0.7 seconds), switches rooms
