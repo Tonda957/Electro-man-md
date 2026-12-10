@@ -8,9 +8,12 @@
 #define PLAYER_COLLISION_Y 6
 #define PLAYER_COLLISION_WIDTH 8
 #define PLAYER_COLLISION_HEIGHT 42
+#define PLAYER_JUMP_INITIAL_VELOCITY -12
 #define SCREEN_SEAM_SUPPORT_RANGE 8
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
 #define SHOT_SIZE 8
+#define PLAYER_LEFT_MUZZLE_X 2
+#define PLAYER_RIGHT_MUZZLE_X 23
 #define LEVEL_SCREEN_COLUMNS 13
 #define LEVEL_SCREEN_ROWS 8
 #define LEVEL_SCREEN_WIDTH 320
@@ -76,8 +79,8 @@ static u8 shootingTimer;
 static Sprite* playerSprite;
 static Sprite* shotSprite;
 static bool shotActive;
-static s16 shotX;
-static s16 shotY;
+static s16 shotWorldX;
+static s16 shotWorldY;
 static s16 shotVelocityX;
 static u8 shotCooldown;
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
@@ -245,14 +248,14 @@ static bool rectangleHitsSolid(
     return FALSE;
 }
 
-static bool playerHasGroundSupport(void)
+static bool playerHasGroundSupportAt(s16 x, s16 y)
 {
-    const u32 centerX = playerX + PLAYER_WIDTH / 2;
+    const u32 centerX = x + PLAYER_WIDTH / 2;
     const u16 roomOffsetX = centerX % LEVEL_SCREEN_WIDTH;
 
     if (rectangleHitsSolid(
-            playerX,
-            playerY + 1,
+            x,
+            y + 1,
             PLAYER_COLLISION_X,
             PLAYER_COLLISION_Y,
             PLAYER_COLLISION_WIDTH,
@@ -263,21 +266,26 @@ static bool playerHasGroundSupport(void)
         && roomOffsetX < LEVEL_SCREEN_WIDTH - SCREEN_SEAM_SUPPORT_RANGE)
         return FALSE;
 
-    return (playerX >= SCREEN_SEAM_SUPPORT_OFFSET
+    return (x >= SCREEN_SEAM_SUPPORT_OFFSET
             && rectangleHitsSolid(
-                playerX - SCREEN_SEAM_SUPPORT_OFFSET,
-                playerY + 1,
+                x - SCREEN_SEAM_SUPPORT_OFFSET,
+                y + 1,
                 PLAYER_COLLISION_X,
                 PLAYER_COLLISION_Y,
                 PLAYER_COLLISION_WIDTH,
                 PLAYER_COLLISION_HEIGHT))
         || rectangleHitsSolid(
-            playerX + SCREEN_SEAM_SUPPORT_OFFSET,
-            playerY + 1,
+            x + SCREEN_SEAM_SUPPORT_OFFSET,
+            y + 1,
             PLAYER_COLLISION_X,
             PLAYER_COLLISION_Y,
             PLAYER_COLLISION_WIDTH,
             PLAYER_COLLISION_HEIGHT);
+}
+
+static bool playerHasGroundSupport(void)
+{
+    return playerHasGroundSupportAt(playerX, playerY);
 }
 
 static void movePlayerHorizontally(s16 distance)
@@ -320,6 +328,12 @@ static void movePlayerVertically(s16 distance)
             playerVelocityY = 0;
             break;
         }
+        if (direction > 0 && playerHasGroundSupportAt(playerX, playerY))
+        {
+            playerOnGround = TRUE;
+            playerVelocityY = 0;
+            break;
+        }
         playerY += direction;
     }
 }
@@ -334,7 +348,7 @@ static void updatePlayer(s16 horizontalInput, bool jumpPressed)
 
     if (jumpPressed && playerOnGround)
     {
-        playerVelocityY = -9;
+        playerVelocityY = PLAYER_JUMP_INITIAL_VELOCITY;
         playerOnGround = FALSE;
     }
     else if (playerOnGround && !playerHasGroundSupport())
@@ -354,23 +368,32 @@ static void startShot(void)
 {
     shotActive = TRUE;
     shotVelocityX = facingRight ? 6 : -6;
-    shotX = facingRight ? playerX + PLAYER_WIDTH : playerX - SHOT_SIZE;
-    shotY = playerY + 20;
+    shotWorldX = playerX
+        + (facingRight ? PLAYER_RIGHT_MUZZLE_X : PLAYER_LEFT_MUZZLE_X)
+        - SHOT_SIZE / 2;
+    shotWorldY = playerY + PLAYER_HEIGHT / 2 - SHOT_SIZE / 2;
     shotCooldown = 8;
     shootingTimer = 8;
 }
 
-static void updateShot(void)
+static void updateShot(u32 cameraX, u32 cameraY)
 {
+    const s16 screenLeft = (s16)cameraX;
+    const s16 screenTop = (s16)cameraY;
+
     if (shotCooldown > 0)
         shotCooldown--;
 
     if (!shotActive)
         return;
 
-    shotX += shotVelocityX;
-    if (shotX < 0 || (u32)(shotX + SHOT_SIZE) > worldWidth
-        || rectangleHitsSolid(shotX, shotY, 0, 0, SHOT_SIZE, SHOT_SIZE))
+    shotWorldX += shotVelocityX;
+    if (shotWorldX < screenLeft
+        || shotWorldY < screenTop
+        || shotWorldX + SHOT_SIZE > screenLeft + LEVEL_SCREEN_WIDTH
+        || shotWorldY + SHOT_SIZE > screenTop + LEVEL_SCREEN_HEIGHT
+        || rectangleHitsSolid(
+            shotWorldX, shotWorldY, 0, 0, SHOT_SIZE, SHOT_SIZE))
     {
         shotActive = FALSE;
         SPR_setPosition(shotSprite, -32, -32);
@@ -726,7 +749,6 @@ int main(bool hardReset)
         }
         if (playerState == STATE_TELEPORT)
             updateTeleport();
-        updateShot();
         if (shootingTimer > 0)
             shootingTimer--;
         updatePlayerAnimation(moving);
@@ -734,14 +756,19 @@ int main(bool hardReset)
         initialScreen = getPlayerScreen();
         cameraX = (initialScreen % 16) * LEVEL_SCREEN_WIDTH;
         cameraY = (initialScreen / 16) * LEVEL_SCREEN_HEIGHT;
+        updateShot(cameraX, cameraY);
         updateVisibleObjects(initialScreen, cameraX, cameraY);
 
         MAP_scrollTo(levelMap, cameraX, cameraY);
-        playerScreenX = playerX - cameraX;
-        playerScreenY = playerY - cameraY;
+        playerScreenX = playerX - (s16)cameraX;
+        playerScreenY = playerY - (s16)cameraY;
         SPR_setPosition(playerSprite, playerScreenX, playerScreenY);
         if (shotActive)
-            SPR_setPosition(shotSprite, shotX - cameraX, shotY - cameraY);
+        {
+            const s16 shotScreenX = shotWorldX - (s16)cameraX;
+            const s16 shotScreenY = shotWorldY - (s16)cameraY;
+            SPR_setPosition(shotSprite, shotScreenX, shotScreenY);
+        }
 
         SPR_update();
         SYS_doVBlankProcess();

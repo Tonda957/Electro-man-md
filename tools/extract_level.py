@@ -414,6 +414,7 @@ def create_collision_map(level_path, sprites_dir, output_dir):
     grid = bytearray(map_width * map_height * 2)
     shapes = []
     shape_ids = {}
+    solid_placements = 0
 
     for screen_number, planes in enumerate(screens):
         if planes is None:
@@ -443,6 +444,7 @@ def create_collision_map(level_path, sprites_dir, output_dir):
                     shapes.append(bbox)
                 if shape_id not in cell_shapes:
                     cell_shapes.append(shape_id)
+                    solid_placements += 1
 
             if len(cell_shapes) > 2:
                 raise ValueError(
@@ -454,6 +456,9 @@ def create_collision_map(level_path, sprites_dir, output_dir):
             offset = (map_y * map_width + map_x) * 2
             for index, shape_id in enumerate(cell_shapes):
                 grid[offset + index] = shape_id
+
+    if solid_placements == 0:
+        raise ValueError(f"No solid collision tiles found in {level_path}")
 
     header = struct.pack("<HHH", map_width, map_height, len(shapes))
     shape_data = bytes(component for shape in shapes for component in shape)

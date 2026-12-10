@@ -23,9 +23,10 @@ The camera stays fixed within each original room and snaps to an adjacent room
 when Jacek crosses a room boundary. Rooms use the 320x224 Mega Drive screen
 size, with the original 13x8 level cells centered inside each room. Solid
 collision shapes are indexed in global level-cell coordinates, so collision
-checks include neighboring rooms at screen boundaries; ground support bridges
-the narrow horizontal screen margin when solid floor continues on the other
-side. On Level 1, use
+checks include neighboring rooms at screen boundaries; downward movement also
+uses the horizontal seam support when landing across the narrow room margin.
+The jump arc reaches about 66 pixels, and shots spawn at the muzzle and are
+removed as soon as they leave the current screen. On Level 1, use
 Left/Right to run, A or C to jump, B to shoot, and Down while grounded and
 touching a teleporter to activate it. Portal pairs and destinations follow
 PyElectroMan's nearest-portal-above rule at the same X coordinate, including
