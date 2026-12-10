@@ -39,9 +39,7 @@ enum
     ANIM_LEFT_RUN,
     ANIM_RIGHT_RUN,
     ANIM_LEFT_JUMP,
-    ANIM_RIGHT_JUMP,
-    ANIM_LEFT_SHOOT,
-    ANIM_RIGHT_SHOOT
+    ANIM_RIGHT_JUMP
 };
 
 enum
@@ -413,7 +411,7 @@ static void updatePlayerAnimation(bool moving)
     if (!playerOnGround)
         nextAnimation = facingRight ? ANIM_RIGHT_JUMP : ANIM_LEFT_JUMP;
     else if (shootingTimer > 0)
-        nextAnimation = facingRight ? ANIM_RIGHT_SHOOT : ANIM_LEFT_SHOOT;
+        nextAnimation = facingRight ? ANIM_RIGHT_STAND : ANIM_LEFT_STAND;
     else if (moving)
         nextAnimation = facingRight ? ANIM_RIGHT_RUN : ANIM_LEFT_RUN;
     else
