@@ -15,6 +15,7 @@
 #define LEVEL1_TILE_INDEX (TILE_USERINDEX + SPRITE_VRAM_TILE_COUNT)
 #define SHOT_SPRITE_SIZE 24
 #define SHOT_ANIMATION_FRAME_DELAY 2
+#define OBJECT_ANIMATION_FRAME_DELAY 8
 #define PLAYER_LEFT_MUZZLE_X 2
 #define PLAYER_RIGHT_MUZZLE_X 23
 #define LEVEL_SCREEN_COLUMNS 13
@@ -100,7 +101,9 @@ static u8 shotAnimationTimer;
 static const u8 shotAnimationFrameCounts[4] = {8, 4, 3, 2};
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
+static u16 visibleObjectFrames[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
+static u8 visibleObjectAnimationTimer;
 static u16 visibleScreen = 0xFFFF;
 
 static void showError(const char* message);
@@ -454,22 +457,22 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
     if (shotSprite == NULL)
         return;
 
-    if (animationRow >= WeaponShots.numAnimation)
+    if (animationRow < WeaponShots.numAnimation)
+    {
+        SPR_setAnim(shotSprite, animationRow);
+        shotAnimation = WeaponShots.animations[animationRow];
+        if (shotAnimation != NULL
+            && shotAnimationFrame < shotAnimation->numFrame)
+            SPR_setFrame(shotSprite, shotAnimationFrame);
+        else
+            showError("SHOT ANIMATION ERROR");
+    }
+    else
     {
         showError("SHOT ANIMATION ERROR");
         return;
     }
 
-    shotAnimation = WeaponShots.animations[animationRow];
-    if (shotAnimation == NULL
-        || shotAnimationFrame >= shotAnimation->numFrame)
-    {
-        showError("SHOT ANIMATION ERROR");
-        return;
-    }
-
-    SPR_setAnim(shotSprite, animationRow);
-    SPR_setFrame(shotSprite, shotAnimationFrame);
     SPR_setPosition(
         shotSprite,
         shotWorldX - (s16)cameraX,
@@ -737,6 +740,48 @@ static void releaseVisibleObjects(void)
     visibleObjectCount = 0;
 }
 
+static void animateVisibleObjects(void)
+{
+    u8 index;
+
+    visibleObjectAnimationTimer++;
+    if (visibleObjectAnimationTimer < OBJECT_ANIMATION_FRAME_DELAY)
+        return;
+
+    visibleObjectAnimationTimer = 0;
+    for (index = 0; index < visibleObjectCount; index++)
+    {
+        const u8* object = getLevelObject(visibleObjectIndices[index]);
+        const SpriteDefinition* definition;
+        const Animation* objectAnimation;
+        const u8 animationRow = 0;
+        u16 frame;
+
+        if (object == NULL)
+            showError("LEVEL OBJECT DATA ERROR");
+        if (visibleObjectSprites[index] == NULL)
+            continue;
+
+        definition = getObjectType(object) == OBJECT_TYPE_BATTERY
+            ? &Level1Batteries : &Level1Objects;
+        if (definition->numAnimation <= animationRow
+            || definition->animations == NULL)
+            showError("OBJECT ANIMATION ERROR");
+
+        objectAnimation = definition->animations[animationRow];
+        if (objectAnimation == NULL || objectAnimation->numFrame == 0
+            || visibleObjectFrames[index] >= objectAnimation->numFrame)
+            showError("OBJECT ANIMATION ERROR");
+
+        frame = visibleObjectFrames[index] + 1;
+        if (frame >= objectAnimation->numFrame)
+            frame = 0;
+        visibleObjectFrames[index] = frame;
+        SPR_setAnim(visibleObjectSprites[index], animationRow);
+        SPR_setFrame(visibleObjectSprites[index], frame);
+    }
+}
+
 static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
 {
     const u16 objectAttributes =
@@ -776,7 +821,20 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
         if (sprite == NULL)
             showError("OBJECT SPRITE ERROR");
         if (sprite != NULL)
+        {
+            const Animation* objectAnimation;
+
+            if (definition->numAnimation == 0
+                || definition->animations == NULL)
+                showError("OBJECT ANIMATION ERROR");
+            objectAnimation = definition->animations[0];
+            if (objectAnimation == NULL
+                || object[4] >= objectAnimation->numFrame)
+                showError("OBJECT ANIMATION ERROR");
+            SPR_setAnim(sprite, 0);
             SPR_setFrame(sprite, object[4]);
+            visibleObjectFrames[visibleObjectCount] = object[4];
+        }
         visibleObjectSprites[visibleObjectCount] = sprite;
         visibleObjectIndices[visibleObjectCount] = objectIndex;
         visibleObjectCount++;
@@ -928,6 +986,8 @@ int main(bool hardReset)
     Map* levelMap;
     u32 cameraX = 0;
     u32 cameraY = 0;
+    u32 previousCameraX;
+    u32 previousCameraY;
     u16 previousJoy = 0;
     u16 initialScreen;
 
@@ -955,6 +1015,8 @@ int main(bool hardReset)
     if (levelMap == NULL)
         showError("LEVEL MAP ERROR");
     MAP_scrollTo(levelMap, cameraX, cameraY);
+    previousCameraX = cameraX;
+    previousCameraY = cameraY;
     if (!loadCollisionData())
         showError("COLLISION DATA ERROR");
     if (!loadLevelObjects())
@@ -1010,8 +1072,14 @@ int main(bool hardReset)
         cameraY = (initialScreen / 16) * LEVEL_SCREEN_HEIGHT;
         updateShot(cameraX, cameraY);
         updateVisibleObjects(initialScreen, cameraX, cameraY);
+        animateVisibleObjects();
 
-        MAP_scrollTo(levelMap, cameraX, cameraY);
+        if (cameraX != previousCameraX || cameraY != previousCameraY)
+        {
+            MAP_scrollTo(levelMap, cameraX, cameraY);
+            previousCameraX = cameraX;
+            previousCameraY = cameraY;
+        }
         playerScreenX = playerX - (s16)cameraX;
         playerScreenY = playerY - (s16)cameraY;
         if (playerSprite != NULL)

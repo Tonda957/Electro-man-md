@@ -24,7 +24,9 @@ start immediately after it and are loaded with the CPU so the map does not
 overlap sprite graphics or overfill the DMA queue.
 
 The camera stays fixed within each original room and snaps to an adjacent room
-when Jacek crosses a room boundary. Rooms use the 320x224 Mega Drive screen
+when Jacek crosses a room boundary; map scrolling is only submitted when that
+room changes. Visible interactive objects animate within their sprite
+animation's available frames. Rooms use the 320x224 Mega Drive screen
 size, with the original 13x8 level cells centered inside each room. Solid
 collision shapes are indexed in global level-cell coordinates, so collision
 checks include neighboring rooms at screen boundaries; downward movement also
