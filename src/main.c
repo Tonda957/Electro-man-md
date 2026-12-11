@@ -11,7 +11,7 @@
 #define PLAYER_JUMP_INITIAL_VELOCITY -11
 #define SCREEN_SEAM_SUPPORT_RANGE 8
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
-#define SPRITE_VRAM_TILE_COUNT 384
+#define SPRITE_VRAM_TILE_COUNT 256
 #define LEVEL1_TILE_INDEX (TILE_USERINDEX + SPRITE_VRAM_TILE_COUNT)
 #define SHOT_SPRITE_SIZE 24
 #define SHOT_ANIMATION_FRAME_DELAY 2
@@ -1115,13 +1115,31 @@ int main(bool hardReset)
     SPR_initEx(SPRITE_VRAM_TILE_COUNT);
     showLoadingScreen();
     showTitleScreen();
+    DMA_waitCompletion();
+    VDP_setPlaneSize(64, 32, TRUE);
+    VDP_setScrollingMode(HSCROLL_PLANE, VSCROLL_PLANE);
+    VDP_setHorizontalScroll(BG_A, 0);
+    VDP_setHorizontalScroll(BG_B, 0);
+    VDP_setVerticalScroll(BG_A, 0);
+    VDP_setVerticalScroll(BG_B, 0);
     VDP_clearPlane(BG_A, TRUE);
     VDP_clearPlane(BG_B, TRUE);
     PAL_setPalette(PAL0, Level1Palette0.data, CPU);
     PAL_setPalette(PAL1, JacekPalette.data, CPU);
     PAL_setPalette(PAL2, Level1Palette2.data, CPU);
     PAL_setPalette(PAL3, Level1ObjectsPalette.data, CPU);
-    VDP_loadTileSet(&Level1Tiles, LEVEL1_TILE_INDEX, CPU);
+    {
+        const u16 planeAAddress = VDP_getBGAAddress();
+        const u16 planeBAddress = VDP_getBGBAddress();
+        const u16 firstPlaneAddress = (planeAAddress < planeBAddress)
+            ? planeAAddress : planeBAddress;
+        const u32 tilesEndAddress =
+            ((u32) LEVEL1_TILE_INDEX + Level1Tiles.numTile) * 32;
+
+        if (tilesEndAddress > firstPlaneAddress)
+            showError("LEVEL TILE VRAM OVERFLOW");
+    }
+    VDP_loadTileSet(&Level1Tiles, LEVEL1_TILE_INDEX, DMA);
 
     initialScreen = getPlayerScreen();
     cameraX = (initialScreen % 16) * LEVEL_SCREEN_WIDTH;
@@ -1132,7 +1150,7 @@ int main(bool hardReset)
         TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, LEVEL1_TILE_INDEX));
     if (levelMap == NULL)
         showError("LEVEL MAP ERROR");
-    MAP_scrollTo(levelMap, cameraX, cameraY);
+    MAP_scrollToEx(levelMap, cameraX, cameraY, TRUE);
     previousCameraX = cameraX;
     previousCameraY = cameraY;
     if (!loadCollisionData())
