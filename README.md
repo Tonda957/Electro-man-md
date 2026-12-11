@@ -32,9 +32,8 @@ camera starts at (0, 0).
 The camera stays fixed within each original room and snaps to an adjacent room
 when Jacek crosses a room boundary; map scrolling is only submitted when that
 room changes. Jacek appears on the starting floor with the rematerialization
-half of the teleport effect. Visible interactive objects begin on their
-original level-assigned frames and cycle through their animations every seven
-VBlank frames.
+half of the teleport effect. Visible interactive objects retain their original
+level-assigned sprite frames.
 Collecting batteries raises the weapon through its four shot tiers in order.
 Rooms use the 320x224 Mega Drive screen
 size, with the original 13x8 level cells centered inside each room. Solid

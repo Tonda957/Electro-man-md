@@ -113,11 +113,8 @@ static u8 shotAnimationFrame;
 static u8 shotAnimationTimer;
 static const u8 shotAnimationFrameCounts[4] = {8, 4, 3, 2};
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
-static const Animation* visibleObjectAnimations[MAX_SCREEN_OBJECTS];
-static u16 visibleObjectFrames[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
-static u8 objectAnimationTimer;
 static u16 visibleScreen = 0xFFFF;
 
 static void showError(const char* message);
@@ -916,8 +913,6 @@ static void releaseVisibleObjects(void)
         if (visibleObjectSprites[index] != NULL)
             SPR_releaseSprite(visibleObjectSprites[index]);
         visibleObjectSprites[index] = NULL;
-        visibleObjectAnimations[index] = NULL;
-        visibleObjectFrames[index] = 0;
     }
     visibleObjectCount = 0;
 }
@@ -975,28 +970,8 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             SPR_setFrame(sprite, object[4]);
         }
         visibleObjectSprites[visibleObjectCount] = sprite;
-        visibleObjectAnimations[visibleObjectCount] =
-            (sprite != NULL) ? definition->animations[0] : NULL;
-        visibleObjectFrames[visibleObjectCount] = object[4];
         visibleObjectIndices[visibleObjectCount] = objectIndex;
         visibleObjectCount++;
-    }
-}
-
-static void updateVisibleObjectAnimations(void)
-{
-    u8 index;
-
-    for (index = 0; index < visibleObjectCount; index++)
-    {
-        const Animation* animation = visibleObjectAnimations[index];
-
-        if (visibleObjectSprites[index] == NULL || animation == NULL)
-            continue;
-        visibleObjectFrames[index] =
-            (visibleObjectFrames[index] + 1) % animation->numFrame;
-        SPR_setFrame(
-            visibleObjectSprites[index], visibleObjectFrames[index]);
     }
 }
 
@@ -1265,12 +1240,6 @@ int main(bool hardReset)
         cameraY = (initialScreen / 16) * LEVEL_SCREEN_HEIGHT;
         updateShot(cameraX, cameraY);
         updateVisibleObjects(initialScreen, cameraX, cameraY);
-        objectAnimationTimer++;
-        if (objectAnimationTimer >= 7)
-        {
-            objectAnimationTimer = 0;
-            updateVisibleObjectAnimations();
-        }
 
         if (cameraX != previousCameraX || cameraY != previousCameraY)
         {
