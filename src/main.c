@@ -111,7 +111,6 @@ static u8 shotCooldown;
 static u8 shotWeaponLevel;
 static u8 shotAnimationFrame;
 static u8 shotAnimationTimer;
-static const u8 shotAnimationFrameCounts[4] = {8, 4, 3, 2};
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
@@ -561,6 +560,8 @@ static void updateShot(u32 cameraX, u32 cameraY)
 {
     const s16 screenLeft = (s16)cameraX;
     const u8 direction = (shotVelocityX > 0) ? 0 : 1;
+    const u16 animationRow = (u16)shotWeaponLevel * 2 + direction;
+    const Animation* shotAnimation;
     s16 shotScreenX;
     s16 shotScreenY;
 
@@ -575,6 +576,11 @@ static void updateShot(u32 cameraX, u32 cameraY)
         endShot();
         return;
     }
+    if (animationRow >= WeaponShots.numAnimation)
+        showError("SHOT ANIMATION ERROR");
+    shotAnimation = WeaponShots.animations[animationRow];
+    if (shotAnimation == NULL || shotAnimation->numFrame == 0)
+        showError("SHOT ANIMATION ERROR");
 
     shotWorldX += shotVelocityX;
     shotScreenX = shotWorldX - screenLeft;
@@ -601,7 +607,7 @@ static void updateShot(u32 cameraX, u32 cameraY)
     {
         shotAnimationTimer = 0;
         shotAnimationFrame =
-            (shotAnimationFrame + 1) % shotAnimationFrameCounts[shotWeaponLevel];
+            (shotAnimationFrame + 1) % shotAnimation->numFrame;
     }
     updateShotSprite(cameraX, cameraY);
 }
