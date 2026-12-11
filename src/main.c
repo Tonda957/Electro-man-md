@@ -113,8 +113,11 @@ static u8 shotAnimationFrame;
 static u8 shotAnimationTimer;
 static const u8 shotAnimationFrameCounts[4] = {8, 4, 3, 2};
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
+static const Animation* visibleObjectAnimations[MAX_SCREEN_OBJECTS];
+static u16 visibleObjectFrames[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
+static u8 objectAnimationTimer;
 static u16 visibleScreen = 0xFFFF;
 
 static void showError(const char* message);
@@ -381,6 +384,26 @@ static bool playerHasGroundSupportAt(s16 x, s16 y)
 static bool playerHasGroundSupport(void)
 {
     return playerHasGroundSupportAt(playerX, playerY);
+}
+
+static bool findPlayerGroundPosition(s16 x, s16* y)
+{
+    u32 candidateY;
+
+    if (y == NULL)
+        return FALSE;
+
+    for (candidateY = 0; candidateY < worldHeight && candidateY <= 0x7FFF;
+         candidateY++)
+    {
+        if (playerHasGroundSupportAt(x, (s16)candidateY))
+        {
+            *y = (s16)candidateY;
+            return TRUE;
+        }
+    }
+
+    return FALSE;
 }
 
 static void movePlayerHorizontally(s16 distance)
@@ -893,6 +916,8 @@ static void releaseVisibleObjects(void)
         if (visibleObjectSprites[index] != NULL)
             SPR_releaseSprite(visibleObjectSprites[index]);
         visibleObjectSprites[index] = NULL;
+        visibleObjectAnimations[index] = NULL;
+        visibleObjectFrames[index] = 0;
     }
     visibleObjectCount = 0;
 }
@@ -950,8 +975,28 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             SPR_setFrame(sprite, object[4]);
         }
         visibleObjectSprites[visibleObjectCount] = sprite;
+        visibleObjectAnimations[visibleObjectCount] =
+            (sprite != NULL) ? definition->animations[0] : NULL;
+        visibleObjectFrames[visibleObjectCount] = object[4];
         visibleObjectIndices[visibleObjectCount] = objectIndex;
         visibleObjectCount++;
+    }
+}
+
+static void updateVisibleObjectAnimations(void)
+{
+    u8 index;
+
+    for (index = 0; index < visibleObjectCount; index++)
+    {
+        const Animation* animation = visibleObjectAnimations[index];
+
+        if (visibleObjectSprites[index] == NULL || animation == NULL)
+            continue;
+        visibleObjectFrames[index] =
+            (visibleObjectFrames[index] + 1) % animation->numFrame;
+        SPR_setFrame(
+            visibleObjectSprites[index], visibleObjectFrames[index]);
     }
 }
 
@@ -1141,6 +1186,15 @@ int main(bool hardReset)
     }
     VDP_loadTileSet(&Level1Tiles, LEVEL1_TILE_INDEX, DMA);
 
+    if (!loadCollisionData())
+        showError("COLLISION DATA ERROR");
+    if (!findPlayerGroundPosition(playerX, &playerY))
+        showError("START POSITION ERROR");
+    teleportTargetX = playerX;
+    teleportTargetY = playerY;
+    teleportTimer = TELEPORT_HALF_DURATION;
+    playerState = STATE_TELEPORT;
+
     initialScreen = getPlayerScreen();
     cameraX = (initialScreen % 16) * LEVEL_SCREEN_WIDTH;
     cameraY = (initialScreen / 16) * LEVEL_SCREEN_HEIGHT;
@@ -1153,8 +1207,6 @@ int main(bool hardReset)
     MAP_scrollToEx(levelMap, cameraX, cameraY, TRUE);
     previousCameraX = cameraX;
     previousCameraY = cameraY;
-    if (!loadCollisionData())
-        showError("COLLISION DATA ERROR");
     if (!loadLevelObjects())
         showError("LEVEL OBJECT DATA ERROR");
     if (playerDefinition == NULL || shotDefinition == NULL)
@@ -1162,6 +1214,11 @@ int main(bool hardReset)
     if (playerDefinition != NULL)
         playerSprite = SPR_addSprite(
             playerDefinition, playerX, playerY, spriteAttributes);
+    if (playerSprite != NULL && playerState == STATE_TELEPORT)
+    {
+        SPR_setAnim(playerSprite, ANIM_LEFT_STAND);
+        SPR_setFrame(playerSprite, TELEPORT_FRAME_OFFSET);
+    }
     if (shotDefinition != NULL)
         shotSprite = SPR_addSprite(
             shotDefinition,
@@ -1208,6 +1265,12 @@ int main(bool hardReset)
         cameraY = (initialScreen / 16) * LEVEL_SCREEN_HEIGHT;
         updateShot(cameraX, cameraY);
         updateVisibleObjects(initialScreen, cameraX, cameraY);
+        objectAnimationTimer++;
+        if (objectAnimationTimer >= 7)
+        {
+            objectAnimationTimer = 0;
+            updateVisibleObjectAnimations();
+        }
 
         if (cameraX != previousCameraX || cameraY != previousCameraY)
         {
