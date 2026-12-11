@@ -31,6 +31,12 @@
 #define OBJECT_TYPE_DISK 5
 #define OBJECT_TYPE_EXIT 6
 #define MAX_WEAPON_LEVEL 3
+#define HUD_LED_COUNT 7
+#define HUD_DISK_COUNT 3
+#define HUD_X_LEFT 8
+#define HUD_X_DISKS 72
+#define HUD_X_RIGHT 256
+#define HUD_Y 176
 #define TELEPORT_DURATION 42
 #define TELEPORT_HALF_DURATION (TELEPORT_DURATION / 2)
 #define TELEPORT_FRAME_DURATION 4
@@ -79,6 +85,9 @@ static u16 levelObjectCount;
 static bool collectedObjects[MAX_LEVEL_OBJECTS];
 static u8 collectedDiskCount;
 static u8 weaponLevel;
+static u8 weaponHeat;
+static u8 weaponHeatCooldown;
+static u8 hudFrameCounter;
 static bool levelComplete;
 
 static s16 playerX = 12;
@@ -97,6 +106,9 @@ static u8 shootingTimer;
 
 static Sprite* playerSprite;
 static Sprite* shotSprite;
+static Sprite* hudLeftLeds[HUD_LED_COUNT];
+static Sprite* hudRightLeds[HUD_LED_COUNT];
+static Sprite* hudDisks[HUD_DISK_COUNT];
 static const u8 shotHitboxLeft[4][2] = {
     {5, 5}, {1, 6}, {1, 8}, {1, 11}
 };
@@ -513,6 +525,7 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
 static void startShot(u32 cameraX, u32 cameraY)
 {
     const u8 direction = facingRight ? 0 : 1;
+    static const u8 heatIncrease[MAX_WEAPON_LEVEL + 1] = {1, 2, 1, 4};
 
     if (weaponLevel > MAX_WEAPON_LEVEL)
     {
@@ -534,6 +547,11 @@ static void startShot(u32 cameraX, u32 cameraY)
     shotAnimationTimer = 0;
     shotCooldown = 8;
     shootingTimer = 8;
+    if (weaponHeat + heatIncrease[weaponLevel] > 5)
+        weaponHeat = 5;
+    else
+        weaponHeat += heatIncrease[weaponLevel];
+    weaponHeatCooldown = 4;
     if (rectangleHitsSolid(
             shotWorldX + shotHitboxLeft[shotWeaponLevel][direction],
             shotWorldY + shotHitboxTop[shotWeaponLevel],
@@ -1054,32 +1072,117 @@ static u16 getPlayerScreen(void)
     return screenRow * 16 + screenColumn;
 }
 
-static void updateHud(void)
+static const u8 hudHeatMapping[7][6] = {
+    {2, 3, 3, 3, 3, 3},
+    {0, 3, 3, 3, 3, 3},
+    {0, 0, 3, 3, 3, 3},
+    {0, 0, 1, 3, 3, 3},
+    {0, 0, 1, 2, 3, 3},
+    {0, 0, 1, 2, 2, 3},
+    {0, 0, 1, 2, 2, 2}
+};
+
+static const u8 hudWeaponMapping[7][6] = {
+    {2, 3, 3, 3, 3, 3},
+    {2, 1, 3, 3, 3, 3},
+    {2, 1, 0, 3, 3, 3},
+    {2, 1, 0, 0, 3, 3},
+    {2, 1, 0, 0, 0, 3},
+    {2, 1, 0, 0, 0, 0},
+    {2, 1, 0, 0, 0, 0}
+};
+
+static void drawHudBar(Sprite** leds, const u8 mapping[7][6],
+                       u8 value, s16 x)
 {
-    char diskText[] = "DISKS: 0/3 [EXIT READY]";
-    char weaponText[] = "WPN: LV.1 [#---]";
     u8 led;
 
-    diskText[7] = '0' + collectedDiskCount;
-    weaponText[8] = '1' + weaponLevel;
-    for (led = 0; led <= MAX_WEAPON_LEVEL; led++)
-        weaponText[11 + led] = led <= weaponLevel ? '#' : '-';
-    if (collectedDiskCount != 3)
-    {
-        for (led = 10; led < sizeof(diskText) - 1; led++)
-            diskText[led] = ' ';
-    }
+    if (value >= 7)
+        value = 6;
 
-    VDP_setTextPlane(BG_A);
-    VDP_setTextPalette(PAL2);
-    VDP_drawText(weaponText, 0, 27);
-    VDP_drawText(diskText, 17, 27);
+    for (led = 0; led < HUD_LED_COUNT; led++)
+    {
+        if (leds[led] == NULL)
+            showError("HUD SPRITE ERROR");
+        else
+        {
+            SPR_setFrame(leds[led],
+                led < 6 ? mapping[value][led] : 4);
+            SPR_setPosition(leds[led], x + led * 8, HUD_Y);
+        }
+    }
+}
+
+static void updateHud(void)
+{
+    u8 disk;
+    bool showDisks = collectedDiskCount < HUD_DISK_COUNT
+        || (hudFrameCounter & 0x04);
+
+    drawHudBar(hudLeftLeds, hudHeatMapping, weaponHeat, HUD_X_LEFT);
+    drawHudBar(hudRightLeds, hudWeaponMapping, weaponLevel, HUD_X_RIGHT);
+    for (disk = 0; disk < HUD_DISK_COUNT; disk++)
+    {
+        if (hudDisks[disk] == NULL)
+            showError("HUD SPRITE ERROR");
+        else
+        {
+            SPR_setPosition(hudDisks[disk], HUD_X_DISKS + disk * 11, HUD_Y);
+            SPR_setVisibility(
+                hudDisks[disk],
+                disk < collectedDiskCount && showDisks ? VISIBLE : HIDDEN);
+        }
+    }
+    hudFrameCounter++;
+}
+
+static void updateWeaponHeat(void)
+{
+    if (weaponLevel > 0 && weaponHeat == 0)
+        weaponHeat = 1;
+
+    if (weaponHeat > 1)
+    {
+        if (weaponHeatCooldown > 0)
+            weaponHeatCooldown--;
+        else
+        {
+            weaponHeat--;
+            weaponHeatCooldown = 4;
+        }
+    }
+}
+
+static void createHudSprites(void)
+{
+    const u16 attributes =
+        TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0);
+    u8 led;
+    u8 disk;
+
+    for (led = 0; led < HUD_LED_COUNT; led++)
+    {
+        hudLeftLeds[led] = SPR_addSprite(
+            &HudLedSprites, HUD_X_LEFT + led * 8, HUD_Y, attributes);
+        hudRightLeds[led] = SPR_addSprite(
+            &HudLedSprites, HUD_X_RIGHT + led * 8, HUD_Y, attributes);
+        if (hudLeftLeds[led] == NULL || hudRightLeds[led] == NULL)
+            showError("HUD SPRITE MEMORY ERROR");
+    }
+    for (disk = 0; disk < HUD_DISK_COUNT; disk++)
+    {
+        hudDisks[disk] = SPR_addSprite(
+            &HudDiskSprite, HUD_X_DISKS + disk * 11, HUD_Y, attributes);
+        if (hudDisks[disk] == NULL)
+            showError("HUD SPRITE MEMORY ERROR");
+        else
+            SPR_setVisibility(hudDisks[disk], HIDDEN);
+    }
 }
 
 static void interactWithLevel(u16 screenNumber, bool downHeld)
 {
     u16 objectIndex;
-    bool hudChanged = FALSE;
 
     for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
     {
@@ -1102,18 +1205,13 @@ static void interactWithLevel(u16 screenNumber, bool downHeld)
         if (objectType == OBJECT_TYPE_DISK && collectedDiskCount < 3)
         {
             collectedDiskCount++;
-            hudChanged = TRUE;
         }
         else if (objectType == OBJECT_TYPE_BATTERY
                  && weaponLevel < MAX_WEAPON_LEVEL)
         {
             weaponLevel++;
-            hudChanged = TRUE;
         }
     }
-
-    if (hudChanged)
-        updateHud();
 
     if (!downHeld)
         return;
@@ -1245,6 +1343,7 @@ int main(bool hardReset)
         SPR_setVisibility(shotSprite, HIDDEN);
     initialScreen = getPlayerScreen();
     updateVisibleObjects(initialScreen, cameraX, cameraY);
+    createHudSprites();
     updateHud();
 
     while (1)
@@ -1291,6 +1390,8 @@ int main(bool hardReset)
         playerScreenY = playerY - (s16)cameraY;
         if (playerSprite != NULL)
             SPR_setPosition(playerSprite, playerScreenX, playerScreenY);
+        updateWeaponHeat();
+        updateHud();
         SPR_update();
         SYS_doVBlankProcess();
     }

@@ -57,9 +57,10 @@ and press Down while touching the exit to complete the level. The prototype
 uses the original idle, run, jump, and teleport frames; because the source has
 no separate firing pose, shooting uses the standing pose and a visible
 projectile. Gravity and solid Level 1 blocks/crates use collision data decoded
-from the original sprite metadata. A light-colored bottom HUD shows the disk
-count, exit readiness, weapon tier, and a four-step weapon-strength bar; it
-updates when the player collects a disk or battery.
+from the original sprite metadata. The bottom HUD uses the original disk icons
+and LED segments from the `info` sprite set: collected disks appear in the
+center, while the left and right LED bars show weapon heat and tier. The disk
+icons blink after all three are collected.
 
 At the end of each frame the game verifies that the VDP is enabled and restores
 any changed level palettes. Collision-grid and object-data accesses are bounds
