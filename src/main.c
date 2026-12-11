@@ -468,6 +468,12 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
     if (shotSprite == NULL)
         return;
 
+    if (shotWeaponLevel > MAX_WEAPON_LEVEL)
+    {
+        showError("SHOT SPRITE LEVEL ERROR");
+        return;
+    }
+
     if (animationRow < WeaponShots.numAnimation)
     {
         SPR_setAnim(shotSprite, animationRow);
@@ -502,6 +508,13 @@ static void startShot(u32 cameraX, u32 cameraY)
     }
 
     shotWeaponLevel = weaponLevel;
+    
+    if (shotSprite == NULL)
+    {
+        showError("SHOT SPRITE NULL");
+        return;
+    }
+
     shotActive = TRUE;
     shotVelocityX = facingRight ? 6 : -6;
     shotWorldX = playerX
@@ -920,7 +933,10 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             || collectedObjects[objectIndex])
             continue;
         if (visibleObjectCount >= MAX_SCREEN_OBJECTS)
+        {
             showError("TOO MANY ROOM OBJECTS");
+            continue;
+        }
 
         definition = (getObjectType(object) == OBJECT_TYPE_BATTERY)
             ? &Level1Batteries : &Level1Objects;
