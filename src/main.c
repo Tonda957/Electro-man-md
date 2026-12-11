@@ -744,7 +744,8 @@ static void showHardwareError(const char* message)
     VDP_init();
     PAL_setColor(PAL0 * 16, RGB24_TO_VDPCOLOR(0x003080));
     PAL_setColor(PAL0 * 16 + 15, RGB24_TO_VDPCOLOR(0xFFFFFF));
-    VDP_setTextPalette(PAL0);
+    VDP_setTextPlane(BG_A);
+    VDP_setTextPalette(PAL1);
     intToHex(pcState, pcText + 3, 8);
     intToHex(addrState, addressText + 5, 8);
     VDP_drawText(message, 2, 3);
@@ -1053,9 +1054,27 @@ static u16 getPlayerScreen(void)
     return screenRow * 16 + screenColumn;
 }
 
+static void updateHud(void)
+{
+    char diskText[] = "DISKS: 0/3";
+    char weaponText[] = "WPN: LV.1";
+
+    diskText[7] = '0' + collectedDiskCount;
+    weaponText[8] = '1' + weaponLevel;
+
+    VDP_setTextPalette(PAL0);
+    VDP_drawText(diskText, 1, 27);
+    VDP_drawText(
+        collectedDiskCount == 3 ? "[EXIT READY]" : "            ",
+        12,
+        27);
+    VDP_drawText(weaponText, 26, 27);
+}
+
 static void interactWithLevel(u16 screenNumber, bool downHeld)
 {
     u16 objectIndex;
+    bool hudChanged = FALSE;
 
     for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
     {
@@ -1076,11 +1095,20 @@ static void interactWithLevel(u16 screenNumber, bool downHeld)
         collectedObjects[objectIndex] = TRUE;
         removeVisibleObject(objectIndex);
         if (objectType == OBJECT_TYPE_DISK && collectedDiskCount < 3)
+        {
             collectedDiskCount++;
+            hudChanged = TRUE;
+        }
         else if (objectType == OBJECT_TYPE_BATTERY
                  && weaponLevel < MAX_WEAPON_LEVEL)
+        {
             weaponLevel++;
+            hudChanged = TRUE;
+        }
     }
+
+    if (hudChanged)
+        updateHud();
 
     if (!downHeld)
         return;
@@ -1212,6 +1240,7 @@ int main(bool hardReset)
         SPR_setVisibility(shotSprite, HIDDEN);
     initialScreen = getPlayerScreen();
     updateVisibleObjects(initialScreen, cameraX, cameraY);
+    updateHud();
 
     while (1)
     {
