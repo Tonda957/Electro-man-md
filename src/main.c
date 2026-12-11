@@ -106,9 +106,9 @@ static u8 shootingTimer;
 
 static Sprite* playerSprite;
 static Sprite* shotSprite;
-static Sprite* hudLeftLeds[HUD_LED_COUNT];
-static Sprite* hudRightLeds[HUD_LED_COUNT];
-static Sprite* hudDisks[HUD_DISK_COUNT];
+static Sprite* hudLeftLeds[HUD_LED_COUNT] = {0};
+static Sprite* hudRightLeds[HUD_LED_COUNT] = {0};
+static Sprite* hudDisks[HUD_DISK_COUNT] = {0};
 static const u8 shotHitboxLeft[4][2] = {
     {5, 5}, {1, 6}, {1, 8}, {1, 11}
 };
