@@ -5,6 +5,7 @@ LEVEL_ASSETS = res/gfx/level1_map.png res/gfx/level1_tiles.png \
 	res/gfx/jacek.png res/gfx/jacek_pal1.png \
 	res/gfx/level1_collision.bin res/gfx/level1_objects.png \
 	res/gfx/level1_objects_pal3.png res/gfx/level1_batteries.png \
+	res/gfx/hud_leds.png res/gfx/hud_disk.png \
 	res/gfx/weapon_shots.png res/gfx/title1.png res/gfx/title2.png \
 	res/gfx/loading_row.png res/gfx/loading_sprites.png \
 	res/gfx/loading_palette.png \

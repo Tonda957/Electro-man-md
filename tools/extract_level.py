@@ -310,6 +310,26 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
             raise ValueError(f"Interactive object references missing sprite {sprite_id}")
         histogram.update(color for color in sprite if color)
 
+    info_sprites = read_sprite_set(sprites_dir / "info.ggs")
+    disk_sprite = info_sprites[3]
+    led_sprite = info_sprites[4]
+    if disk_sprite is None or led_sprite is None:
+        raise ValueError("Original HUD indicator sprites are incomplete")
+    led_regions = ((0, 0), (8, 0), (16, 0), (0, 8), (8, 8))
+    for x, y in led_regions:
+        histogram.update(
+            led_sprite[(y + row) * 24 + x + column]
+            for row in range(8)
+            for column in range(8)
+            if led_sprite[(y + row) * 24 + x + column]
+        )
+    histogram.update(
+        disk_sprite[row * 24 + column]
+        for row in range(8)
+        for column in range(9)
+        if disk_sprite[row * 24 + column]
+    )
+
     for animation in WEAPON_SHOT_ANIMATIONS:
         for frames in animation:
             for sprite_id in frames:
@@ -363,6 +383,39 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
         ),
         palette,
     )
+    hud_led_path = output_dir / "hud_leds.png"
+    write_indexed_png(
+        hud_led_path,
+        len(led_regions) * 8,
+        8,
+        (
+            bytes(
+                translation[led_sprite[(region_y + y) * 24 + region_x + x]]
+                if led_sprite[(region_y + y) * 24 + region_x + x]
+                else 0
+                for region_x, region_y in led_regions
+                for x in range(8)
+            )
+            for y in range(8)
+        ),
+        palette,
+    )
+    hud_disk_path = output_dir / "hud_disk.png"
+    write_indexed_png(
+        hud_disk_path,
+        16,
+        8,
+        (
+            bytes(
+                translation[disk_sprite[y * 24 + x]]
+                if x < 9 and disk_sprite[y * 24 + x]
+                else 0
+                for x in range(16)
+            )
+            for y in range(8)
+        ),
+        palette,
+    )
     data_path.write_bytes(
         struct.pack("<H", len(records))
         + b"".join(
@@ -385,6 +438,8 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
         data_path,
         object_frames,
         weapon_paths,
+        hud_led_path,
+        hud_disk_path,
     )
 
 
@@ -827,6 +882,8 @@ def convert(level_path, sprites_dir, palette_script, output_dir, data_dir):
         object_data_path,
         object_frames,
         weapon_paths,
+        hud_led_path,
+        hud_disk_path,
     ) = create_level_objects(level_path, sprites_dir, source_palette, output_dir)
     intro_paths = create_intro_assets(
         data_dir, sprites_dir, source_palette, output_dir
@@ -1035,7 +1092,7 @@ def convert(level_path, sprites_dir, palette_script, output_dir, data_dir):
     print(f"Wrote {collision_path} ({collision_path.stat().st_size} bytes)")
     print(
         f"Wrote {object_path}, {object_palette_path}, {battery_path}, "
-        f"{object_data_path}"
+        f"{object_data_path}, {hud_led_path}, {hud_disk_path}"
     )
     print(f"Wrote {weapon_paths}")
 

@@ -31,8 +31,9 @@ camera starts at (0, 0).
 
 The camera stays fixed within each original room and snaps to an adjacent room
 when Jacek crosses a room boundary; map scrolling is only submitted when that
-room changes. Visible interactive objects use the original level's assigned
-sprite frames and remain static.
+room changes. Jacek appears on the starting floor with the rematerialization
+half of the teleport effect. Visible interactive objects retain their original
+level-assigned sprite frames.
 Collecting batteries raises the weapon through its four shot tiers in order.
 Rooms use the 320x224 Mega Drive screen
 size, with the original 13x8 level cells centered inside each room. Solid
@@ -56,7 +57,10 @@ and press Down while touching the exit to complete the level. The prototype
 uses the original idle, run, jump, and teleport frames; because the source has
 no separate firing pose, shooting uses the standing pose and a visible
 projectile. Gravity and solid Level 1 blocks/crates use collision data decoded
-from the original sprite metadata.
+from the original sprite metadata. The bottom HUD uses the original disk icons
+and LED segments from the `info` sprite set: collected disks appear in the
+center, while the left and right LED bars show weapon heat and tier. The disk
+icons blink after all three are collected.
 
 At the end of each frame the game verifies that the VDP is enabled and restores
 any changed level palettes. Collision-grid and object-data accesses are bounds
