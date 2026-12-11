@@ -1057,18 +1057,22 @@ static u16 getPlayerScreen(void)
 static void updateHud(void)
 {
     char diskText[] = "DISKS: 0/3";
-    char weaponText[] = "WPN: LV.1";
+    char weaponText[] = "WPN: LV.1 [#---]";
+    u8 led;
 
     diskText[7] = '0' + collectedDiskCount;
     weaponText[8] = '1' + weaponLevel;
+    for (led = 0; led <= MAX_WEAPON_LEVEL; led++)
+        weaponText[11 + led] = led <= weaponLevel ? '#' : '-';
 
-    VDP_setTextPalette(PAL0);
-    VDP_drawText(diskText, 1, 27);
+    VDP_setTextPlane(BG_A);
+    VDP_setTextPalette(PAL1);
+    VDP_drawText(weaponText, 1, 27);
+    VDP_drawText(diskText, 18, 27);
     VDP_drawText(
         collectedDiskCount == 3 ? "[EXIT READY]" : "            ",
-        12,
+        28,
         27);
-    VDP_drawText(weaponText, 26, 27);
 }
 
 static void interactWithLevel(u16 screenNumber, bool downHeld)
