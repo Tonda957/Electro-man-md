@@ -14,8 +14,10 @@ Run `make assets` to regenerate the indexed map, tile atlas, palettes, Jacek's
 animation sheet, Level 1 collision map, interactive objects, battery sprites,
 four original weapon-shot tiers, the two title screens, and the original
 loading animation in `res/gfx/`. At startup the loading animation appears
-briefly, then the original title images alternate until Start, A, B, or C is
-pressed. Level backgrounds use PAL0
+briefly, then the original title images alternate with a smooth horizontal
+scroll until Start, A, B, or C is pressed. The title-to-level transition
+waits for pending DMA work and restores the level's 64x32 plane and scrolling
+configuration. Level backgrounds use PAL0
 for structural colors and PAL2 for bright accents; Jacek uses PAL1, with
 neutral suit shades converted to blue and silver while preserving the original
 skin colors. Interactive objects, batteries, and weapon shots use PAL3; their
@@ -23,8 +25,9 @@ art and battery coordinates come from the original level and sprite metadata.
 This requires the PyElectroMan source data in
 `reference_python/conversion/olddata`. At runtime, the sprite engine reserves a
 bounded 256-tile VRAM region starting at SGDK's user tile index; level tiles
-start immediately after it and are loaded with the CPU so the map does not
-overlap sprite graphics or overfill the DMA queue.
+start immediately after it, are checked against the plane-table addresses,
+and are loaded with DMA. The first map screen is force-redrawn even when the
+camera starts at (0, 0).
 
 The camera stays fixed within each original room and snaps to an adjacent room
 when Jacek crosses a room boundary; map scrolling is only submitted when that
