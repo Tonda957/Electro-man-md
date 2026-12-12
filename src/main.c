@@ -508,6 +508,13 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
         return;
     }
     
+    // PROTECTION: Check WeaponShots.animations array is not NULL
+    if (WeaponShots.animations == NULL)
+    {
+        showError("WEAPON SHOTS ANIMATIONS NULL");
+        return;
+    }
+    
     SPR_setAnim(shotSprite, animationRow);
     shotAnimation = WeaponShots.animations[animationRow];
     if (shotAnimation != NULL && shotAnimation->numFrame > 0)
@@ -588,30 +595,32 @@ static void startShot(u32 cameraX, u32 cameraY)
         return;
     }
 
-    // PROTECTION: Check before updating sprite, and check again after
-    if (shotSprite != NULL)
+    // PROTECTION: Final check before updating sprite
+    if (shotSprite == NULL)
     {
-        updateShotSprite(cameraX, cameraY);
-        
-        // PROTECTION: Verify shotSprite is still valid after updateShotSprite
-        if (shotSprite == NULL)
-        {
-            showError("SHOT SPRITE LOST AFTER UPDATE IN START");
-            shotActive = FALSE;
-        }
+        showError("START SHOT: SPRITE NULL");
+        shotActive = FALSE;
+        return;
     }
-    else
+
+    updateShotSprite(cameraX, cameraY);
+    
+    // PROTECTION: Verify shotSprite is still valid after updateShotSprite
+    if (shotSprite == NULL)
     {
-        showError("START SHOT: SPRITE NULL AT END");
+        showError("SHOT SPRITE LOST AFTER UPDATE IN START");
         shotActive = FALSE;
     }
 }
 
 static void endShot(void)
 {
-    // PROTECTION: Check NULL pointer at the very start - HARDENED
+    // PROTECTION: Check NULL pointer at the very start
     if (shotSprite == NULL)
+    {
+        shotActive = FALSE;
         return;
+    }
     
     shotActive = FALSE;
     SPR_setVisibility(shotSprite, HIDDEN);
@@ -624,7 +633,7 @@ static void updateShot(u32 cameraX, u32 cameraY)
     s16 shotScreenX;
     s16 shotScreenY;
 
-    // PROTECTION: Check NULL pointer at the very start - HARDENED
+    // PROTECTION: Check NULL pointer at the very start
     if (shotSprite == NULL)
     {
         shotActive = FALSE;
@@ -680,15 +689,14 @@ static void updateShot(u32 cameraX, u32 cameraY)
     }
     
     // PROTECTION: Check before calling updateShotSprite
-    if (shotSprite != NULL)
-    {
-        updateShotSprite(cameraX, cameraY);
-    }
-    else
+    if (shotSprite == NULL)
     {
         showError("SHOT SPRITE NULL BEFORE UPDATE");
         shotActive = FALSE;
+        return;
     }
+    
+    updateShotSprite(cameraX, cameraY);
 }
 
 static void updatePlayerAnimation(bool moving)
