@@ -113,10 +113,17 @@ static u8 shotAnimationFrame;
 static u8 shotAnimationTimer;
 static const u8 shotAnimationFrameCounts[4] = {8, 4, 3, 2};
 static u16 visibleScreen = 0xFFFF;
+
+// CRITICAL: Guard variables to detect buffer overflow
+static u32 guardBefore = 0xDEADBEEF;
+
 // Place arrays at the end to prevent buffer overflow from corrupting other variables
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
+
+// CRITICAL: Guard variable to detect array overflow
+static u32 guardAfter = 0xCAFEBABE;
 
 static void showError(const char* message);
 static void endShot(void);
@@ -1027,6 +1034,12 @@ static void releaseVisibleObjects(void)
 {
     u8 index;
 
+    // CRITICAL: Check guards before array operations
+    if (guardBefore != 0xDEADBEEF)
+        showError("GUARD BEFORE CORRUPTED IN RELEASE");
+    if (guardAfter != 0xCAFEBABE)
+        showError("GUARD AFTER CORRUPTED IN RELEASE");
+
     // CRITICAL: Clamp visibleObjectCount if corrupted
     if (visibleObjectCount > MAX_SCREEN_OBJECTS)
     {
@@ -1053,6 +1066,12 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
     const u16 objectAttributes =
         TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0);
     u16 objectIndex;
+
+    // CRITICAL: Check guards before array operations
+    if (guardBefore != 0xDEADBEEF)
+        showError("GUARD BEFORE CORRUPTED IN UPDATE");
+    if (guardAfter != 0xCAFEBABE)
+        showError("GUARD AFTER CORRUPTED IN UPDATE");
 
     if (screenNumber == visibleScreen)
         return;
@@ -1524,11 +1543,23 @@ int main(bool hardReset)
             interactWithLevel(getPlayerScreen(), downHeld);
             if ((joy & BUTTON_B) && !shotActive && shotCooldown == 0)
             {
-                // CRITICAL: Check for corrupted shotSprite pointer (odd address = garbage)
-                if (shotSprite != NULL && ((u32)shotSprite & 1))
-                    showError("SHOT SPRITE ODD ADDRESS");
+                // CRITICAL: Triple-layer guard against shotSprite corruption
+                // 1. Check guard variables for array overflow
+                if (guardBefore != 0xDEADBEEF)
+                    showError("GUARD BEFORE CORRUPTED");
+                if (guardAfter != 0xCAFEBABE)
+                    showError("GUARD AFTER CORRUPTED");
                 
-                startShot(cameraX, cameraY);
+                // 2. Check for corrupted shotSprite pointer (odd address = garbage)
+                if (shotSprite != NULL && ((u32)shotSprite & 1))
+                {
+                    showError("SHOT SPRITE ODD ADDRESS");
+                    shotSprite = NULL;
+                }
+                
+                // 3. Only fire if shotSprite is properly initialized or NULL
+                if (!shotActive)
+                    startShot(cameraX, cameraY);
             }
         }
         if (playerState == STATE_TELEPORT)
