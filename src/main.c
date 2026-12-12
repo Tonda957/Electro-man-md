@@ -466,6 +466,9 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
     u16 animationRow = (u16)shotWeaponLevel * 2 + direction;
     const Animation* shotAnimation;
 
+    if (shotSprite == NULL)
+        return;
+
     // PROTECTION: Check NULL pointer at the very start
     if (shotSprite == NULL)
     {
@@ -535,6 +538,9 @@ static void startShot(u32 cameraX, u32 cameraY)
 {
     const u8 direction = facingRight ? 0 : 1;
 
+    if (shotSprite == NULL)
+        return;
+
     // PROTECTION: Check NULL pointer at the very start
     if (shotSprite == NULL)
     {
@@ -597,6 +603,9 @@ static void startShot(u32 cameraX, u32 cameraY)
 
 static void endShot(void)
 {
+    if (shotSprite == NULL)
+        return;
+    
     // PROTECTION: Check NULL pointer at the very start
     if (shotSprite == NULL)
         return;
@@ -611,6 +620,12 @@ static void updateShot(u32 cameraX, u32 cameraY)
     const u8 direction = (shotVelocityX > 0) ? 0 : 1;
     s16 shotScreenX;
     s16 shotScreenY;
+
+    if (shotSprite == NULL)
+    {
+        shotActive = FALSE;
+        return;
+    }
 
     // PROTECTION: Check NULL pointer at the very start
     if (shotSprite == NULL)
