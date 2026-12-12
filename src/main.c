@@ -525,9 +525,6 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
         return;
     }
     
-    // TEMPORARY DEBUG: Comment out all sprite operations to isolate crash
-    return;
-    
     // PROTECTION: Check WeaponShots.animations array is not NULL
     if (WeaponShots.animations == NULL)
     {
@@ -535,7 +532,7 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
         return;
     }
     
-    /*
+    // DEBUG STEP 4: Add SPR_setFrame
     SPR_setAnim(shotSprite, animationRow);
     shotAnimation = WeaponShots.animations[animationRow];
     if (shotAnimation != NULL && shotAnimation->numFrame > 0)
@@ -577,7 +574,6 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
         showError("SHOT SPRITE NULL AT END OF UPDATE");
         shotActive = FALSE;
     }
-    */
 }
 
 static void startShot(u32 cameraX, u32 cameraY)
@@ -609,10 +605,7 @@ static void startShot(u32 cameraX, u32 cameraY)
     shotWeaponLevel = weaponLevel;
 
     shotActive = TRUE;
-    // TEMPORARY DEBUG: Skip all shot initialization to isolate crash
-    return;
     
-    /*
     shotVelocityX = facingRight ? 6 : -6;
     shotWorldX = playerX
         + (facingRight ? PLAYER_RIGHT_MUZZLE_X : PLAYER_LEFT_MUZZLE_X)
@@ -662,7 +655,6 @@ static void startShot(u32 cameraX, u32 cameraY)
         shotActive = FALSE;
         shotSprite = NULL;
     }
-    */
 }
 
 static void endShot(void)
