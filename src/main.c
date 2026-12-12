@@ -112,10 +112,11 @@ static u8 shotWeaponLevel;
 static u8 shotAnimationFrame;
 static u8 shotAnimationTimer;
 static const u8 shotAnimationFrameCounts[4] = {8, 4, 3, 2};
+static u16 visibleScreen = 0xFFFF;
+// Place arrays at the end to prevent buffer overflow from corrupting other variables
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
-static u16 visibleScreen = 0xFFFF;
 
 static void showError(const char* message);
 static void endShot(void);
@@ -969,9 +970,14 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             SPR_setAnim(sprite, 0);
             SPR_setFrame(sprite, object[4]);
         }
-        visibleObjectSprites[visibleObjectCount] = sprite;
-        visibleObjectIndices[visibleObjectCount] = objectIndex;
-        visibleObjectCount++;
+        
+        // Double-check bounds before writing to arrays
+        if (visibleObjectCount < MAX_SCREEN_OBJECTS)
+        {
+            visibleObjectSprites[visibleObjectCount] = sprite;
+            visibleObjectIndices[visibleObjectCount] = objectIndex;
+            visibleObjectCount++;
+        }
     }
 }
 
