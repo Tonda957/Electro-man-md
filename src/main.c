@@ -715,8 +715,9 @@ static void showError(const char* message)
     VDP_setTextPriority(1);
     VDP_clearPlane(BG_A, TRUE);
     VDP_clearPlane(BG_B, TRUE);
-    VDP_drawText("ERROR:", 6, 11);
-    VDP_drawText(message, 6, 13);
+    VDP_drawText("====ERROR====", 5, 10);
+    VDP_drawText(message, 5, 12);
+    VDP_drawText("==============", 5, 14);
     while (1)
         SYS_doVBlankProcess();
 }
@@ -1298,6 +1299,15 @@ int main(bool hardReset)
         playerScreenY = playerY - (s16)cameraY;
         if (playerSprite != NULL)
             SPR_setPosition(playerSprite, playerScreenX, playerScreenY);
+        
+        /* Restore palette and ensure VDP is enabled */
+        if (!VDP_getEnable())
+            VDP_setEnable(TRUE);
+        PAL_setPalette(PAL0, Level1Palette0.data, CPU);
+        PAL_setPalette(PAL1, JacekPalette.data, CPU);
+        PAL_setPalette(PAL2, Level1Palette2.data, CPU);
+        PAL_setPalette(PAL3, Level1ObjectsPalette.data, CPU);
+        
         SPR_update();
         SYS_doVBlankProcess();
     }
