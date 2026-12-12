@@ -82,7 +82,7 @@ static u8 weaponLevel;
 static bool levelComplete;
 
 static s16 playerX = 123;
-static s16 playerY = 2;
+static s16 playerY = 22;
 static s16 playerVelocityY;
 static bool playerOnGround;
 static u8 playerState;
@@ -1584,6 +1584,22 @@ int main(bool hardReset)
     showError("VISIBLE OBJECT COUNT OVERFLOW AFTER INIT");
     
     updateHud();
+
+    // Start with teleport animation effect on level initialization
+    {
+        playerState = STATE_TELEPORT;
+        teleportTimer = 0;
+        playerVelocityY = 0;
+        playerOnGround = FALSE;
+        animation = -1;
+        animationFrame = 0;
+        if (playerSprite != NULL)
+        {
+            SPR_setAnim(playerSprite, ANIM_LEFT_STAND);
+            SPR_setFrame(playerSprite, TELEPORT_FRAME_OFFSET);
+            SPR_setVisibility(playerSprite, VISIBLE);
+        }
+    }
 
     while (1)
     {
