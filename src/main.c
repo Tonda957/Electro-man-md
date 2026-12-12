@@ -11,7 +11,7 @@
 #define PLAYER_JUMP_INITIAL_VELOCITY -11
 #define SCREEN_SEAM_SUPPORT_RANGE 8
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
-#define SPRITE_VRAM_TILE_COUNT 256
+#define SPRITE_VRAM_TILE_COUNT 128
 #define LEVEL1_TILE_INDEX (TILE_USERINDEX + SPRITE_VRAM_TILE_COUNT)
 #define SHOT_SPRITE_SIZE 24
 #define SHOT_ANIMATION_FRAME_DELAY 2
@@ -475,7 +475,6 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
         return;
     }
 
-    /* TEMPORARY: never stop the game because of animation numbers. */
     if (WeaponShots.numAnimation == 0)
         return;
     if (animationRow >= WeaponShots.numAnimation)
@@ -953,10 +952,7 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
         
         // CRITICAL: Stop loading objects if array is full to prevent overflow
         if (visibleObjectCount >= MAX_SCREEN_OBJECTS)
-        {
-            showError("TOO MANY ROOM OBJECTS");
-            break;
-        }
+            continue;
 
         definition = (getObjectType(object) == OBJECT_TYPE_BATTERY)
             ? &Level1Batteries : &Level1Objects;
