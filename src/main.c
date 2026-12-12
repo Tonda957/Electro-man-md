@@ -11,7 +11,7 @@
 #define PLAYER_JUMP_INITIAL_VELOCITY -11
 #define SCREEN_SEAM_SUPPORT_RANGE 8
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
-#define SPRITE_VRAM_TILE_COUNT 128
+#define SPRITE_VRAM_TILE_COUNT 256
 #define LEVEL1_TILE_INDEX (TILE_USERINDEX + SPRITE_VRAM_TILE_COUNT)
 #define SHOT_SPRITE_SIZE 24
 #define SHOT_ANIMATION_FRAME_DELAY 2
@@ -501,13 +501,25 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
         return;
     }
     
+    // PROTECTION: Verify animation row is valid before setting animation
+    if (animationRow >= WeaponShots.numAnimation)
+    {
+        showError("ANIM ROW INVALID BEFORE SPR_SETANIM");
+        return;
+    }
+    
     SPR_setAnim(shotSprite, animationRow);
     shotAnimation = WeaponShots.animations[animationRow];
     if (shotAnimation != NULL && shotAnimation->numFrame > 0)
     {
-        // PROTECTION: Check before calling SPR_setFrame
+        // PROTECTION: Check shotSprite is not null and animation is valid before setting frame
         if (shotSprite != NULL)
         {
+            if (shotAnimation->numFrame <= 0)
+            {
+                showError("BAD FRAME COUNT FOR SHOT ANIM");
+                return;
+            }
             u16 frameIndex = shotAnimationFrame % shotAnimation->numFrame;
             if (frameIndex >= shotAnimation->numFrame)
                 frameIndex = 0;
