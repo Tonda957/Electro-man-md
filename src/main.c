@@ -473,6 +473,14 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
     u16 animationRow = (u16)shotWeaponLevel * 2 + direction;
     const Animation* shotAnimation;
 
+    // CRITICAL: Check for corrupted pointer (odd address) at the very start
+    if ((u32)shotSprite & 1)
+    {
+        showError("UPDATE SHOT SPRITE: ODD ADDRESS");
+        shotActive = FALSE;
+        return;
+    }
+
     // PROTECTION: Check NULL pointer at the very start - HARDENED
     if (shotSprite == NULL)
     {
@@ -569,6 +577,14 @@ static void startShot(u32 cameraX, u32 cameraY)
 {
     const u8 direction = facingRight ? 0 : 1;
 
+    // CRITICAL: Check for corrupted pointer (odd address) at the very start
+    if ((u32)shotSprite & 1)
+    {
+        showError("START SHOT: ODD ADDRESS");
+        shotActive = FALSE;
+        return;
+    }
+
     // PROTECTION: Check NULL pointer at the very start - HARDENED
     if (shotSprite == NULL)
     {
@@ -656,6 +672,14 @@ static void updateShot(u32 cameraX, u32 cameraY)
     const u8 direction = (shotVelocityX > 0) ? 0 : 1;
     s16 shotScreenX;
     s16 shotScreenY;
+
+    // CRITICAL: Check for corrupted pointer (odd address) at the very start
+    if ((u32)shotSprite & 1)
+    {
+        showError("UPDATE SHOT: ODD ADDRESS");
+        shotActive = FALSE;
+        return;
+    }
 
     // PROTECTION: Check NULL pointer at the very start
     if (shotSprite == NULL)
