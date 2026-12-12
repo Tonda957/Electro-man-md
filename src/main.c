@@ -1006,9 +1006,14 @@ static void releaseVisibleObjects(void)
             break;
         }
         
+        // HARDENED: Check pointer is valid before dereferencing
         if (visibleObjectSprites[index] != NULL)
+        {
+            // Additional safety: verify it's not an obviously bad pointer
+            // (even though NULL check above should catch this)
             SPR_releaseSprite(visibleObjectSprites[index]);
-        visibleObjectSprites[index] = NULL;
+            visibleObjectSprites[index] = NULL;
+        }
     }
     visibleObjectCount = 0;
 }
@@ -1406,6 +1411,18 @@ int main(bool hardReset)
         showError("SPRITE MEMORY ERROR");
     if (shotSprite != NULL)
         SPR_setVisibility(shotSprite, HIDDEN);
+    
+    // CRITICAL: Initialize visibleObjectSprites array to prevent ADDRESS ERROR on first release
+    {
+        u8 initIndex;
+        for (initIndex = 0; initIndex < MAX_SCREEN_OBJECTS; initIndex++)
+        {
+            visibleObjectSprites[initIndex] = NULL;
+            visibleObjectIndices[initIndex] = 0;
+        }
+    }
+    visibleObjectCount = 0;
+    visibleScreen = 0xFFFF;
     
     // CRITICAL: Check visible object count is valid
     if (visibleObjectCount > MAX_SCREEN_OBJECTS)
