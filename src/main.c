@@ -470,31 +470,52 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
     if (shotSprite == NULL)
     {
         showError("UPDATE SHOT SPRITE: NULL");
+        shotActive = FALSE;
         return;
     }
 
     if (shotWeaponLevel > MAX_WEAPON_LEVEL)
     {
         showError("SHOT SPRITE LEVEL ERROR");
+        shotActive = FALSE;
         return;
     }
 
     if (WeaponShots.numAnimation == 0)
+    {
+        showError("WEAPON SHOTS ANIM COUNT ZERO");
         return;
+    }
+        
     if (animationRow >= WeaponShots.numAnimation)
+    {
+        showError("ANIMATION ROW OUT OF BOUNDS");
         animationRow = 0;
+    }
 
+    // PROTECTION: Check again before using shotSprite
     if (shotSprite == NULL)
+    {
+        showError("SHOT SPRITE BECAME NULL DURING UPDATE");
+        shotActive = FALSE;
         return;
+    }
     
     SPR_setAnim(shotSprite, animationRow);
     shotAnimation = WeaponShots.animations[animationRow];
     if (shotAnimation != NULL && shotAnimation->numFrame > 0)
     {
+        // PROTECTION: Check before calling SPR_setFrame
         if (shotSprite != NULL)
-            SPR_setFrame(shotSprite, shotAnimationFrame % shotAnimation->numFrame);
+        {
+            u16 frameIndex = shotAnimationFrame % shotAnimation->numFrame;
+            if (frameIndex >= shotAnimation->numFrame)
+                frameIndex = 0;
+            SPR_setFrame(shotSprite, frameIndex);
+        }
     }
 
+    // PROTECTION: Final check before positioning
     if (shotSprite != NULL)
     {
         SPR_setPosition(
@@ -502,6 +523,11 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
             shotWorldX - (s16)cameraX,
             shotWorldY - (s16)cameraY);
         SPR_setVisibility(shotSprite, VISIBLE);
+    }
+    else
+    {
+        showError("SHOT SPRITE NULL AT END OF UPDATE");
+        shotActive = FALSE;
     }
 }
 
@@ -513,6 +539,7 @@ static void startShot(u32 cameraX, u32 cameraY)
     if (shotSprite == NULL)
     {
         showError("START SHOT: NULL SPRITE");
+        shotActive = FALSE;
         return;
     }
 
@@ -549,8 +576,23 @@ static void startShot(u32 cameraX, u32 cameraY)
         return;
     }
 
+    // PROTECTION: Check before updating sprite, and check again after
     if (shotSprite != NULL)
+    {
         updateShotSprite(cameraX, cameraY);
+        
+        // PROTECTION: Verify shotSprite is still valid after updateShotSprite
+        if (shotSprite == NULL)
+        {
+            showError("SHOT SPRITE LOST AFTER UPDATE IN START");
+            shotActive = FALSE;
+        }
+    }
+    else
+    {
+        showError("START SHOT: SPRITE NULL AT END");
+        shotActive = FALSE;
+    }
 }
 
 static void endShot(void)
@@ -583,11 +625,16 @@ static void updateShot(u32 cameraX, u32 cameraY)
     if (!shotActive)
         return;
 
+    // PROTECTION: Double-check after checking shotActive
     if (shotSprite == NULL)
+    {
+        shotActive = FALSE;
         return;
+    }
 
     if (shotWeaponLevel > MAX_WEAPON_LEVEL)
     {
+        showError("SHOT: WEAPON LEVEL OVERFLOW");
         endShot();
         return;
     }
@@ -620,8 +667,16 @@ static void updateShot(u32 cameraX, u32 cameraY)
             (shotAnimationFrame + 1) % shotAnimationFrameCounts[shotWeaponLevel];
     }
     
+    // PROTECTION: Check before calling updateShotSprite
     if (shotSprite != NULL)
+    {
         updateShotSprite(cameraX, cameraY);
+    }
+    else
+    {
+        showError("SHOT SPRITE NULL BEFORE UPDATE");
+        shotActive = FALSE;
+    }
 }
 
 static void updatePlayerAnimation(bool moving)
@@ -935,8 +990,22 @@ static void releaseVisibleObjects(void)
 {
     u8 index;
 
+    // CRITICAL: Clamp visibleObjectCount if corrupted
+    if (visibleObjectCount > MAX_SCREEN_OBJECTS)
+    {
+        showError("VISIBLE COUNT CORRUPT IN RELEASE");
+        visibleObjectCount = MAX_SCREEN_OBJECTS;
+    }
+
     for (index = 0; index < visibleObjectCount; index++)
     {
+        // PROTECTION: Bounds check before array access
+        if (index >= MAX_SCREEN_OBJECTS)
+        {
+            showError("INDEX OUT OF BOUNDS IN RELEASE");
+            break;
+        }
+        
         if (visibleObjectSprites[index] != NULL)
             SPR_releaseSprite(visibleObjectSprites[index]);
         visibleObjectSprites[index] = NULL;
@@ -953,9 +1022,17 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
     if (screenNumber == visibleScreen)
         return;
 
+    // CRITICAL: Bounds check before release
+    if (visibleObjectCount > MAX_SCREEN_OBJECTS)
+    {
+        showError("VISIBLE COUNT CORRUPT BEFORE RELEASE");
+        visibleObjectCount = 0;
+    }
+
     releaseVisibleObjects();
     visibleScreen = screenNumber;
     visibleObjectCount = 0;
+    
     for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
     {
         const u8* object = getLevelObject(objectIndex);
@@ -970,7 +1047,7 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
         
         // CRITICAL: Stop loading objects if array is full to prevent overflow
         if (visibleObjectCount >= MAX_SCREEN_OBJECTS)
-            continue;
+            break;  // Changed from continue to break to stop processing
 
         definition = (getObjectType(object) == OBJECT_TYPE_BATTERY)
             ? &Level1Batteries : &Level1Objects;
@@ -1000,12 +1077,24 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             SPR_setFrame(sprite, object[4]);
         }
         
-        // Write to arrays only if array is not full
-        if (visibleObjectCount < MAX_SCREEN_OBJECTS)
+        // CRITICAL: Double-check bounds before writing to arrays
+        if (visibleObjectCount >= MAX_SCREEN_OBJECTS)
         {
-            visibleObjectSprites[visibleObjectCount] = sprite;
-            visibleObjectIndices[visibleObjectCount] = objectIndex;
-            visibleObjectCount++;
+            showError("OBJECT COUNT OVERFLOW AT WRITE");
+            break;
+        }
+        
+        // Write to arrays only if array is not full
+        visibleObjectSprites[visibleObjectCount] = sprite;
+        visibleObjectIndices[visibleObjectCount] = objectIndex;
+        visibleObjectCount++;
+        
+        // CRITICAL: Verify count is still valid after increment
+        if (visibleObjectCount > MAX_SCREEN_OBJECTS)
+        {
+            showError("OBJECT COUNT OVERFLOW AFTER INCREMENT");
+            visibleObjectCount = MAX_SCREEN_OBJECTS;
+            break;
         }
     }
 }
@@ -1056,8 +1145,22 @@ static void removeVisibleObject(u16 objectIndex)
 {
     u8 index;
 
+    // CRITICAL: Check visibleObjectCount is valid
+    if (visibleObjectCount > MAX_SCREEN_OBJECTS)
+    {
+        showError("VISIBLE COUNT CORRUPT IN REMOVE");
+        visibleObjectCount = MAX_SCREEN_OBJECTS;
+    }
+
     for (index = 0; index < visibleObjectCount; index++)
     {
+        // PROTECTION: Bounds check before array access
+        if (index >= MAX_SCREEN_OBJECTS)
+        {
+            showError("INDEX OUT OF BOUNDS IN REMOVE");
+            break;
+        }
+        
         if (visibleObjectIndices[index] == objectIndex)
         {
             if (visibleObjectSprites[index] != NULL)
@@ -1142,6 +1245,14 @@ static void interactWithLevel(u16 screenNumber, bool downHeld)
 
         if (object == NULL)
             showError("LEVEL OBJECT DATA ERROR");
+        
+        // PROTECTION: Bounds check before accessing collectedObjects
+        if (objectIndex >= MAX_LEVEL_OBJECTS)
+        {
+            showError("OBJECT INDEX OUT OF BOUNDS");
+            break;
+        }
+        
         objectType = getObjectType(object);
 
         if (getObjectScreen(object) != screenNumber
@@ -1151,6 +1262,13 @@ static void interactWithLevel(u16 screenNumber, bool downHeld)
             || !playerTouchesObject(object))
             continue;
 
+        // PROTECTION: Double-check bounds before writing
+        if (objectIndex >= MAX_LEVEL_OBJECTS)
+        {
+            showError("OBJECT INDEX OUT OF BOUNDS AT WRITE");
+            break;
+        }
+        
         collectedObjects[objectIndex] = TRUE;
         removeVisibleObject(objectIndex);
         if (objectType == OBJECT_TYPE_DISK && collectedDiskCount < 3)
@@ -1285,8 +1403,17 @@ int main(bool hardReset)
         showError("SPRITE MEMORY ERROR");
     if (shotSprite != NULL)
         SPR_setVisibility(shotSprite, HIDDEN);
+    
+    // CRITICAL: Check visible object count is valid
+    if (visibleObjectCount > MAX_SCREEN_OBJECTS)
+    showError("VISIBLE OBJECT COUNT OVERFLOW AT INIT");
+    
     initialScreen = getPlayerScreen();
     updateVisibleObjects(initialScreen, cameraX, cameraY);
+    
+    // CRITICAL: Check visible object count after first update
+    if (visibleObjectCount > MAX_SCREEN_OBJECTS)
+    showError("VISIBLE OBJECT COUNT OVERFLOW AFTER INIT");
     
     updateHud();
 
@@ -1323,6 +1450,10 @@ int main(bool hardReset)
         cameraY = (initialScreen / 16) * LEVEL_SCREEN_HEIGHT;
         updateShot(cameraX, cameraY);
         updateVisibleObjects(initialScreen, cameraX, cameraY);
+        
+        // CRITICAL: Check visible object count is valid
+        if (visibleObjectCount > MAX_SCREEN_OBJECTS)
+            showError("VISIBLE OBJECT COUNT OVERFLOW IN LOOP");
 
         if (cameraX != previousCameraX || cameraY != previousCameraY)
         {
@@ -1351,6 +1482,10 @@ int main(bool hardReset)
             showError("SHOT SPRITE LOST AFTER UPDATE");
             shotActive = FALSE;
         }
+        
+        // CRITICAL: Double-check visible object count after all updates
+        if (visibleObjectCount > MAX_SCREEN_OBJECTS)
+            showError("VISIBLE OBJ COUNT OVERFLOW AFTER SPR_UPDATE");
         
         SYS_doVBlankProcess();
     }
