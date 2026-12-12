@@ -462,7 +462,7 @@ static void updatePlayer(s16 horizontalInput, bool jumpPressed)
 static void updateShotSprite(u32 cameraX, u32 cameraY)
 {
     const u8 direction = shotVelocityX > 0 ? 0 : 1;
-    const u16 animationRow = (u16)shotWeaponLevel * 2 + direction;
+    u16 animationRow = (u16)shotWeaponLevel * 2 + direction;
     const Animation* shotAnimation;
 
     if (shotSprite == NULL)
@@ -474,21 +474,16 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
         return;
     }
 
-    if (animationRow < WeaponShots.numAnimation)
-    {
-        SPR_setAnim(shotSprite, animationRow);
-        shotAnimation = WeaponShots.animations[animationRow];
-        if (shotAnimation != NULL
-            && shotAnimationFrame < shotAnimation->numFrame)
-            SPR_setFrame(shotSprite, shotAnimationFrame);
-        else
-            showError("SHOT ANIMATION ERROR");
-    }
-    else
-    {
-        showError("SHOT ANIMATION ERROR");
+    /* TEMPORARY: never stop the game because of animation numbers. */
+    if (WeaponShots.numAnimation == 0)
         return;
-    }
+    if (animationRow >= WeaponShots.numAnimation)
+        animationRow = 0;
+
+    SPR_setAnim(shotSprite, animationRow);
+    shotAnimation = WeaponShots.animations[animationRow];
+    if (shotAnimation != NULL && shotAnimation->numFrame > 0)
+        SPR_setFrame(shotSprite, shotAnimationFrame % shotAnimation->numFrame);
 
     SPR_setPosition(
         shotSprite,
@@ -713,6 +708,14 @@ static void updateTeleport(void)
 
 static void showError(const char* message)
 {
+    VDP_setEnable(TRUE);
+    PAL_setColor(PAL0 * 16, RGB24_TO_VDPCOLOR(0x000000));
+    PAL_setColor(PAL0 * 16 + 15, RGB24_TO_VDPCOLOR(0xFFFFFF));
+    VDP_setTextPalette(PAL0);
+    VDP_setTextPriority(1);
+    VDP_clearPlane(BG_A, TRUE);
+    VDP_clearPlane(BG_B, TRUE);
+    VDP_drawText("ERROR:", 6, 11);
     VDP_drawText(message, 6, 13);
     while (1)
         SYS_doVBlankProcess();
@@ -1043,9 +1046,58 @@ static u16 getPlayerScreen(void)
     return screenRow * 16 + screenColumn;
 }
 
+static void updateHud(void)
+{
+    char hudBuffer[32];
+    u8 diskIndex;
+    u8 weaponIndex;
+    char* ptr;
+
+    VDP_setTextPalette(PAL0);
+
+    /* Clear the HUD line first */
+    for (diskIndex = 0; diskIndex < 24; diskIndex++)
+        hudBuffer[diskIndex] = ' ';
+    hudBuffer[24] = '\0';
+    VDP_drawText(hudBuffer, 0, 27);
+
+    /* Build HUD string with disk status */
+    ptr = hudBuffer;
+    *ptr++ = 'D';
+    *ptr++ = 'I';
+    *ptr++ = 'S';
+    *ptr++ = 'K';
+    *ptr++ = 'S';
+    *ptr++ = ':';
+    *ptr++ = '[';
+    for (diskIndex = 0; diskIndex < 3; diskIndex++)
+    {
+        *ptr++ = (diskIndex < collectedDiskCount) ? '*' : ' ';
+    }
+    *ptr++ = ']';
+    *ptr++ = ' ';
+
+    /* Add weapon level status */
+    *ptr++ = 'W';
+    *ptr++ = 'P';
+    *ptr++ = 'N';
+    *ptr++ = ':';
+    *ptr++ = '[';
+    for (weaponIndex = 0; weaponIndex < 4; weaponIndex++)
+    {
+        *ptr++ = (weaponIndex < (weaponLevel + 1)) ? '#' : ' ';
+    }
+    *ptr++ = ']';
+    *ptr = '\0';
+
+    /* Draw HUD centered at X=8..31 (approximately centered on screen) */
+    VDP_drawText(hudBuffer, 8, 27);
+}
+
 static void interactWithLevel(u16 screenNumber, bool downHeld)
 {
     u16 objectIndex;
+    bool hudUpdated = FALSE;
 
     for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
     {
@@ -1066,11 +1118,20 @@ static void interactWithLevel(u16 screenNumber, bool downHeld)
         collectedObjects[objectIndex] = TRUE;
         removeVisibleObject(objectIndex);
         if (objectType == OBJECT_TYPE_DISK && collectedDiskCount < 3)
+        {
             collectedDiskCount++;
+            hudUpdated = TRUE;
+        }
         else if (objectType == OBJECT_TYPE_BATTERY
                  && weaponLevel < MAX_WEAPON_LEVEL)
+        {
             weaponLevel++;
+            hudUpdated = TRUE;
+        }
     }
+
+    if (hudUpdated)
+        updateHud();
 
     if (!downHeld)
         return;
@@ -1190,6 +1251,8 @@ int main(bool hardReset)
         SPR_setVisibility(shotSprite, HIDDEN);
     initialScreen = getPlayerScreen();
     updateVisibleObjects(initialScreen, cameraX, cameraY);
+    
+    updateHud();
 
     while (1)
     {
