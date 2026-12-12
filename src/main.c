@@ -481,21 +481,33 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
     if (animationRow >= WeaponShots.numAnimation)
         animationRow = 0;
 
+    if (shotSprite == NULL)
+        return;
+    
     SPR_setAnim(shotSprite, animationRow);
     shotAnimation = WeaponShots.animations[animationRow];
     if (shotAnimation != NULL && shotAnimation->numFrame > 0)
-        SPR_setFrame(shotSprite, shotAnimationFrame % shotAnimation->numFrame);
+    {
+        if (shotSprite != NULL)
+            SPR_setFrame(shotSprite, shotAnimationFrame % shotAnimation->numFrame);
+    }
 
-    SPR_setPosition(
-        shotSprite,
-        shotWorldX - (s16)cameraX,
-        shotWorldY - (s16)cameraY);
-    SPR_setVisibility(shotSprite, VISIBLE);
+    if (shotSprite != NULL)
+    {
+        SPR_setPosition(
+            shotSprite,
+            shotWorldX - (s16)cameraX,
+            shotWorldY - (s16)cameraY);
+        SPR_setVisibility(shotSprite, VISIBLE);
+    }
 }
 
 static void startShot(u32 cameraX, u32 cameraY)
 {
     const u8 direction = facingRight ? 0 : 1;
+
+    if (shotSprite == NULL)
+        return;
 
     if (weaponLevel > MAX_WEAPON_LEVEL)
     {
@@ -504,12 +516,6 @@ static void startShot(u32 cameraX, u32 cameraY)
     }
 
     shotWeaponLevel = weaponLevel;
-    
-    if (shotSprite == NULL)
-    {
-        showError("SHOT SPRITE NULL");
-        return;
-    }
 
     shotActive = TRUE;
     shotVelocityX = facingRight ? 6 : -6;
@@ -536,7 +542,8 @@ static void startShot(u32 cameraX, u32 cameraY)
         return;
     }
 
-    updateShotSprite(cameraX, cameraY);
+    if (shotSprite != NULL)
+        updateShotSprite(cameraX, cameraY);
 }
 
 static void endShot(void)
@@ -557,6 +564,9 @@ static void updateShot(u32 cameraX, u32 cameraY)
         shotCooldown--;
 
     if (!shotActive)
+        return;
+
+    if (shotSprite == NULL)
         return;
 
     if (shotWeaponLevel > MAX_WEAPON_LEVEL)
@@ -592,7 +602,9 @@ static void updateShot(u32 cameraX, u32 cameraY)
         shotAnimationFrame =
             (shotAnimationFrame + 1) % shotAnimationFrameCounts[shotWeaponLevel];
     }
-    updateShotSprite(cameraX, cameraY);
+    
+    if (shotSprite != NULL)
+        updateShotSprite(cameraX, cameraY);
 }
 
 static void updatePlayerAnimation(bool moving)
@@ -926,6 +938,7 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
 
     releaseVisibleObjects();
     visibleScreen = screenNumber;
+    visibleObjectCount = 0;
     for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
     {
         const u8* object = getLevelObject(objectIndex);
@@ -937,10 +950,12 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
         if (getObjectScreen(object) != screenNumber
             || collectedObjects[objectIndex])
             continue;
+        
+        // CRITICAL: Stop loading objects if array is full to prevent overflow
         if (visibleObjectCount >= MAX_SCREEN_OBJECTS)
         {
             showError("TOO MANY ROOM OBJECTS");
-            continue;
+            break;
         }
 
         definition = (getObjectType(object) == OBJECT_TYPE_BATTERY)
@@ -971,7 +986,7 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             SPR_setFrame(sprite, object[4]);
         }
         
-        // Double-check bounds before writing to arrays
+        // Write to arrays only if array is not full
         if (visibleObjectCount < MAX_SCREEN_OBJECTS)
         {
             visibleObjectSprites[visibleObjectCount] = sprite;
