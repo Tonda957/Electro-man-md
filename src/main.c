@@ -997,23 +997,16 @@ static void releaseVisibleObjects(void)
         visibleObjectCount = MAX_SCREEN_OBJECTS;
     }
 
-    for (index = 0; index < visibleObjectCount; index++)
+    for (index = 0; index < MAX_SCREEN_OBJECTS; index++)
     {
-        // PROTECTION: Bounds check before array access
-        if (index >= MAX_SCREEN_OBJECTS)
-        {
-            showError("INDEX OUT OF BOUNDS IN RELEASE");
-            break;
-        }
-        
-        // HARDENED: Check pointer is valid before dereferencing
+        // PROTECTION: Always iterate through all slots to ensure cleanup
+        // HARDENED: Verify pointer is valid before dereferencing
         if (visibleObjectSprites[index] != NULL)
         {
-            // Additional safety: verify it's not an obviously bad pointer
-            // (even though NULL check above should catch this)
             SPR_releaseSprite(visibleObjectSprites[index]);
             visibleObjectSprites[index] = NULL;
         }
+        visibleObjectIndices[index] = 0;
     }
     visibleObjectCount = 0;
 }
@@ -1037,6 +1030,20 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
     releaseVisibleObjects();
     visibleScreen = screenNumber;
     visibleObjectCount = 0;
+    
+    // HARDENED: Verify array is clean after release
+    {
+        u8 verifyIndex;
+        for (verifyIndex = 0; verifyIndex < MAX_SCREEN_OBJECTS; verifyIndex++)
+        {
+            if (visibleObjectSprites[verifyIndex] != NULL)
+            {
+                showError("SPRITE NOT CLEARED AFTER RELEASE");
+                visibleObjectSprites[verifyIndex] = NULL;
+            }
+            visibleObjectIndices[verifyIndex] = 0;
+        }
+    }
     
     for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
     {
@@ -1085,17 +1092,26 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             SPR_setFrame(sprite, object[4]);
         }
         
-        // HARDENED: Double-check bounds before writing to arrays
+        // HARDENED: Triple-check bounds before writing to arrays
+        // This is the absolute final check before array access
         if (visibleObjectCount >= MAX_SCREEN_OBJECTS)
         {
             showError("OBJECT COUNT OVERFLOW AT WRITE");
             break;
         }
         
-        // Write to arrays only if array is not full
-        visibleObjectSprites[visibleObjectCount] = sprite;
-        visibleObjectIndices[visibleObjectCount] = objectIndex;
-        visibleObjectCount++;
+        // PROTECTION: Defensive write with explicit validation
+        if (visibleObjectCount < MAX_SCREEN_OBJECTS)
+        {
+            visibleObjectSprites[visibleObjectCount] = sprite;
+            visibleObjectIndices[visibleObjectCount] = objectIndex;
+            visibleObjectCount++;
+        }
+        else
+        {
+            showError("ARRAY BOUNDARY VIOLATION AT WRITE");
+            break;
+        }
         
         // HARDENED: Verify count is still valid after increment
         if (visibleObjectCount > MAX_SCREEN_OBJECTS)
@@ -1162,7 +1178,7 @@ static void removeVisibleObject(u16 objectIndex)
 
     for (index = 0; index < visibleObjectCount; index++)
     {
-        // PROTECTION: Bounds check before array access
+        // PROTECTION: Double bounds check before array access
         if (index >= MAX_SCREEN_OBJECTS)
         {
             showError("INDEX OUT OF BOUNDS IN REMOVE");
@@ -1171,9 +1187,13 @@ static void removeVisibleObject(u16 objectIndex)
         
         if (visibleObjectIndices[index] == objectIndex)
         {
+            // HARDENED: Release sprite safely
             if (visibleObjectSprites[index] != NULL)
+            {
                 SPR_releaseSprite(visibleObjectSprites[index]);
-            visibleObjectSprites[index] = NULL;
+                visibleObjectSprites[index] = NULL;
+            }
+            visibleObjectIndices[index] = 0;
             break;
         }
     }
