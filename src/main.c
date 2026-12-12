@@ -11,7 +11,7 @@
 #define PLAYER_JUMP_INITIAL_VELOCITY -11
 #define SCREEN_SEAM_SUPPORT_RANGE 8
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
-#define SPRITE_VRAM_TILE_COUNT 256
+#define SPRITE_VRAM_TILE_COUNT 384
 #define LEVEL1_TILE_INDEX (TILE_USERINDEX + SPRITE_VRAM_TILE_COUNT)
 #define SHOT_SPRITE_SIZE 24
 #define SHOT_ANIMATION_FRAME_DELAY 2
@@ -95,8 +95,6 @@ static u8 animationFrame;
 static u8 runAnimationTimer;
 static u8 shootingTimer;
 
-static Sprite* playerSprite;
-static Sprite* shotSprite;
 static const u8 shotHitboxLeft[4][2] = {
     {5, 5}, {1, 6}, {1, 8}, {1, 11}
 };
@@ -124,6 +122,10 @@ static u8 visibleObjectCount;
 
 // CRITICAL: Guard variable to detect array overflow
 static u32 guardAfter = 0xCAFEBABE;
+
+// Sprite pointers - moved to end after all arrays and guard variables
+static Sprite* playerSprite;
+static Sprite* shotSprite;
 
 static void showError(const char* message);
 static void endShot(void);
@@ -1516,6 +1518,8 @@ int main(bool hardReset)
             0,
             0,
             TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0));
+    if ((u32)shotSprite & 1)
+        showError("BAD SPRITE FROM ADD");
     if (playerSprite == NULL || shotSprite == NULL)
         showError("SPRITE MEMORY ERROR");
     if (shotSprite != NULL)
