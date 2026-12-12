@@ -466,10 +466,7 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
     u16 animationRow = (u16)shotWeaponLevel * 2 + direction;
     const Animation* shotAnimation;
 
-    if (shotSprite == NULL)
-        return;
-
-    // PROTECTION: Check NULL pointer at the very start
+    // PROTECTION: Check NULL pointer at the very start - HARDENED
     if (shotSprite == NULL)
     {
         showError("UPDATE SHOT SPRITE: NULL");
@@ -538,10 +535,7 @@ static void startShot(u32 cameraX, u32 cameraY)
 {
     const u8 direction = facingRight ? 0 : 1;
 
-    if (shotSprite == NULL)
-        return;
-
-    // PROTECTION: Check NULL pointer at the very start
+    // PROTECTION: Check NULL pointer at the very start - HARDENED
     if (shotSprite == NULL)
     {
         showError("START SHOT: NULL SPRITE");
@@ -603,10 +597,7 @@ static void startShot(u32 cameraX, u32 cameraY)
 
 static void endShot(void)
 {
-    if (shotSprite == NULL)
-        return;
-    
-    // PROTECTION: Check NULL pointer at the very start
+    // PROTECTION: Check NULL pointer at the very start - HARDENED
     if (shotSprite == NULL)
         return;
     
@@ -621,13 +612,7 @@ static void updateShot(u32 cameraX, u32 cameraY)
     s16 shotScreenX;
     s16 shotScreenY;
 
-    if (shotSprite == NULL)
-    {
-        shotActive = FALSE;
-        return;
-    }
-
-    // PROTECTION: Check NULL pointer at the very start
+    // PROTECTION: Check NULL pointer at the very start - HARDENED
     if (shotSprite == NULL)
     {
         shotActive = FALSE;
@@ -1060,9 +1045,12 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             || collectedObjects[objectIndex])
             continue;
         
-        // CRITICAL: Stop loading objects if array is full to prevent overflow
+        // HARDENED: Stop loading objects if array is full to prevent overflow
         if (visibleObjectCount >= MAX_SCREEN_OBJECTS)
-            break;  // Changed from continue to break to stop processing
+        {
+            showError("TOO MANY ROOM OBJECTS");
+            break;
+        }
 
         definition = (getObjectType(object) == OBJECT_TYPE_BATTERY)
             ? &Level1Batteries : &Level1Objects;
@@ -1092,7 +1080,7 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             SPR_setFrame(sprite, object[4]);
         }
         
-        // CRITICAL: Double-check bounds before writing to arrays
+        // HARDENED: Double-check bounds before writing to arrays
         if (visibleObjectCount >= MAX_SCREEN_OBJECTS)
         {
             showError("OBJECT COUNT OVERFLOW AT WRITE");
@@ -1104,7 +1092,7 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
         visibleObjectIndices[visibleObjectCount] = objectIndex;
         visibleObjectCount++;
         
-        // CRITICAL: Verify count is still valid after increment
+        // HARDENED: Verify count is still valid after increment
         if (visibleObjectCount > MAX_SCREEN_OBJECTS)
         {
             showError("OBJECT COUNT OVERFLOW AFTER INCREMENT");
@@ -1491,14 +1479,21 @@ int main(bool hardReset)
         
         SPR_update();
         
-        // PROTECTION: Verify shot sprite is still valid after SPR_update
+        // HARDENED: Verify shot sprite is still valid after SPR_update
         if (shotActive && shotSprite == NULL)
         {
             showError("SHOT SPRITE LOST AFTER UPDATE");
             shotActive = FALSE;
         }
         
-        // CRITICAL: Double-check visible object count after all updates
+        // HARDENED: Check if shotSprite became NULL during update
+        if (shotSprite == NULL && shotActive)
+        {
+            showError("SHOT SPRITE LOST IN MAIN LOOP");
+            shotActive = FALSE;
+        }
+        
+        // HARDENED: Double-check visible object count after all updates
         if (visibleObjectCount > MAX_SCREEN_OBJECTS)
             showError("VISIBLE OBJ COUNT OVERFLOW AFTER SPR_UPDATE");
         
