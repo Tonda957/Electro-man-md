@@ -466,8 +466,12 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
     u16 animationRow = (u16)shotWeaponLevel * 2 + direction;
     const Animation* shotAnimation;
 
+    // PROTECTION: Check NULL pointer at the very start
     if (shotSprite == NULL)
+    {
+        showError("UPDATE SHOT SPRITE: NULL");
         return;
+    }
 
     if (shotWeaponLevel > MAX_WEAPON_LEVEL)
     {
@@ -505,8 +509,12 @@ static void startShot(u32 cameraX, u32 cameraY)
 {
     const u8 direction = facingRight ? 0 : 1;
 
+    // PROTECTION: Check NULL pointer at the very start
     if (shotSprite == NULL)
+    {
+        showError("START SHOT: NULL SPRITE");
         return;
+    }
 
     if (weaponLevel > MAX_WEAPON_LEVEL)
     {
@@ -547,9 +555,12 @@ static void startShot(u32 cameraX, u32 cameraY)
 
 static void endShot(void)
 {
+    // PROTECTION: Check NULL pointer at the very start
+    if (shotSprite == NULL)
+        return;
+    
     shotActive = FALSE;
-    if (shotSprite != NULL)
-        SPR_setVisibility(shotSprite, HIDDEN);
+    SPR_setVisibility(shotSprite, HIDDEN);
 }
 
 static void updateShot(u32 cameraX, u32 cameraY)
@@ -558,6 +569,13 @@ static void updateShot(u32 cameraX, u32 cameraY)
     const u8 direction = (shotVelocityX > 0) ? 0 : 1;
     s16 shotScreenX;
     s16 shotScreenY;
+
+    // PROTECTION: Check NULL pointer at the very start
+    if (shotSprite == NULL)
+    {
+        shotActive = FALSE;
+        return;
+    }
 
     if (shotCooldown > 0)
         shotCooldown--;
@@ -1326,6 +1344,14 @@ int main(bool hardReset)
         PAL_setPalette(PAL3, Level1ObjectsPalette.data, CPU);
         
         SPR_update();
+        
+        // PROTECTION: Verify shot sprite is still valid after SPR_update
+        if (shotActive && shotSprite == NULL)
+        {
+            showError("SHOT SPRITE LOST AFTER UPDATE");
+            shotActive = FALSE;
+        }
+        
         SYS_doVBlankProcess();
     }
 
