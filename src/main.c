@@ -537,6 +537,14 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
     // PROTECTION: Final check before positioning
     if (shotSprite != NULL)
     {
+        // CRITICAL: Check for corrupted pointer (odd address)
+        if ((u32)shotSprite & 1)
+        {
+            showError("SHOT SPRITE ODD AT END UPDATE");
+            shotActive = FALSE;
+            return;
+        }
+        
         SPR_setPosition(
             shotSprite,
             shotWorldX - (s16)cameraX,
@@ -610,6 +618,15 @@ static void startShot(u32 cameraX, u32 cameraY)
     {
         showError("SHOT SPRITE LOST AFTER UPDATE IN START");
         shotActive = FALSE;
+        return;
+    }
+    
+    // CRITICAL: Check for corrupted pointer (odd address)
+    if ((u32)shotSprite & 1)
+    {
+        showError("SHOT SPRITE CORRUPTED IN START");
+        shotActive = FALSE;
+        shotSprite = NULL;
     }
 }
 
@@ -1141,6 +1158,15 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             break;
         }
     }
+    
+    // CRITICAL: Verify that static variables were not corrupted by buffer overflow
+    // Check the pointer directly - odd address means corruption
+    if (shotSprite != NULL && ((u32)shotSprite & 1))
+    {
+        showError("SHOT SPRITE CORRUPTED BY BUFFER OVERFLOW");
+        shotSprite = NULL;
+        shotActive = FALSE;
+    }
 }
 
 static bool playerTouchesObject(const u8* object)
@@ -1497,7 +1523,13 @@ int main(bool hardReset)
             updatePlayer(horizontalInput, jumpPressed);
             interactWithLevel(getPlayerScreen(), downHeld);
             if ((joy & BUTTON_B) && !shotActive && shotCooldown == 0)
+            {
+                // CRITICAL: Check for corrupted shotSprite pointer (odd address = garbage)
+                if (shotSprite != NULL && ((u32)shotSprite & 1))
+                    showError("SHOT SPRITE ODD ADDRESS");
+                
                 startShot(cameraX, cameraY);
+            }
         }
         if (playerState == STATE_TELEPORT)
             updateTeleport();
