@@ -664,6 +664,15 @@ static void endShot(void)
         return;
     }
     
+    // CRITICAL: Check for odd address before using sprite
+    if ((u32)shotSprite & 1)
+    {
+        showError("SHOT SPRITE ODD IN END");
+        shotSprite = NULL;
+        shotActive = FALSE;
+        return;
+    }
+    
     shotActive = FALSE;
     SPR_setVisibility(shotSprite, HIDDEN);
 }
@@ -1079,8 +1088,17 @@ static void releaseVisibleObjects(void)
         // HARDENED: Verify pointer is valid before dereferencing
         if (visibleObjectSprites[index] != NULL)
         {
-            SPR_releaseSprite(visibleObjectSprites[index]);
-            visibleObjectSprites[index] = NULL;
+            // CRITICAL: Check for odd address before release
+            if ((u32)visibleObjectSprites[index] & 1)
+            {
+                showError("OBJECT SPRITE ODD IN RELEASE");
+                visibleObjectSprites[index] = NULL;
+            }
+            else
+            {
+                SPR_releaseSprite(visibleObjectSprites[index]);
+                visibleObjectSprites[index] = NULL;
+            }
         }
         visibleObjectIndices[index] = 0;
     }
@@ -1159,6 +1177,12 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             objectAttributes);
         if (sprite == NULL)
             showError("OBJECT SPRITE ERROR");
+        // CRITICAL: Check for odd address immediately after creation
+        if (sprite != NULL && ((u32)sprite & 1))
+        {
+            showError("OBJECT SPRITE CREATED WITH ODD ADDRESS");
+            sprite = NULL;
+        }
         if (sprite != NULL)
         {
             const Animation* objectAnimation;
@@ -1278,11 +1302,20 @@ static void removeVisibleObject(u16 objectIndex)
         
         if (visibleObjectIndices[index] == objectIndex)
         {
-            // HARDENED: Release sprite safely
+            // HARDENED: Release sprite safely - check for corrupted pointer
             if (visibleObjectSprites[index] != NULL)
             {
-                SPR_releaseSprite(visibleObjectSprites[index]);
-                visibleObjectSprites[index] = NULL;
+                // CRITICAL: Check for odd address before release
+                if ((u32)visibleObjectSprites[index] & 1)
+                {
+                    showError("OBJECT SPRITE ODD ADDRESS IN REMOVE");
+                    visibleObjectSprites[index] = NULL;
+                }
+                else
+                {
+                    SPR_releaseSprite(visibleObjectSprites[index]);
+                    visibleObjectSprites[index] = NULL;
+                }
             }
             visibleObjectIndices[index] = 0;
             break;
