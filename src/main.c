@@ -1587,8 +1587,7 @@ int main(bool hardReset)
                 
                 // 3. Only fire if shotSprite is properly initialized or NULL
                 if (!shotActive)
-                    // startShot(cameraX, cameraY);  // TEMPORARY: disabled for debugging ADDRESS ERROR
-                    ;
+                    startShot(cameraX, cameraY);
             }
         }
         if (playerState == STATE_TELEPORT)
