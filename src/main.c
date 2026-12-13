@@ -1587,9 +1587,8 @@ int main(bool hardReset)
 
     // Start with teleport animation effect on level initialization
     {
-        // Find the spawn point (first active teleport on the starting screen)
+        // Find the spawn point (first active teleport)
         u16 objectIndex;
-        u16 currentScreen = getPlayerScreen();
         const u8* spawnObject = NULL;
         
         for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
@@ -1597,7 +1596,6 @@ int main(bool hardReset)
             const u8* object = getLevelObject(objectIndex);
             if (object != NULL 
                 && getObjectType(object) == OBJECT_TYPE_TELEPORT
-                && getObjectScreen(object) == currentScreen
                 && object[5] != 0xFF)
             {
                 spawnObject = object;
