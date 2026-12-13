@@ -81,7 +81,7 @@ static u8 collectedDiskCount;
 static u8 weaponLevel;
 static bool levelComplete;
 
-static s16 playerX = 176;
+static s16 playerX = 130;
 static s16 playerY = 136;
 static s16 playerVelocityY;
 static bool playerOnGround;
