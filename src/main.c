@@ -81,7 +81,7 @@ static u8 collectedDiskCount;
 static u8 weaponLevel;
 static bool levelComplete;
 
-static s16 playerX = 130;
+static s16 playerX = 176;
 static s16 playerY = 136;
 static s16 playerVelocityY;
 static bool playerOnGround;
@@ -1587,6 +1587,35 @@ int main(bool hardReset)
 
     // Start with teleport animation effect on level initialization
     {
+        // Find the spawn point (first active teleport on the starting screen)
+        u16 objectIndex;
+        u16 currentScreen = getPlayerScreen();
+        const u8* spawnObject = NULL;
+        
+        for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
+        {
+            const u8* object = getLevelObject(objectIndex);
+            if (object != NULL 
+                && getObjectType(object) == OBJECT_TYPE_TELEPORT
+                && getObjectScreen(object) == currentScreen
+                && object[5] != 0xFF)
+            {
+                spawnObject = object;
+                break;
+            }
+        }
+        
+        // If spawn point found, set it as the teleport target
+        if (spawnObject != NULL)
+        {
+            s16 targetX = (s16)getObjectWorldX(spawnObject);
+            s16 targetY = (s16)getObjectWorldY(spawnObject);
+            
+            teleportTargetX = targetX;
+            teleportTargetY = (targetY > PLAYER_HEIGHT)
+                ? targetY - PLAYER_HEIGHT : 0;
+        }
+        
         playerState = STATE_TELEPORT;
         teleportTimer = 0;
         playerVelocityY = 0;
