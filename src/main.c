@@ -1587,7 +1587,7 @@ int main(bool hardReset)
 
     // Start with teleport animation effect on level initialization
     {
-        // Find the spawn point (first active teleport)
+        // Find the spawn checkpoint (type 0 object) on starting screen
         u16 objectIndex;
         const u8* spawnObject = NULL;
         
@@ -1595,15 +1595,18 @@ int main(bool hardReset)
         {
             const u8* object = getLevelObject(objectIndex);
             if (object != NULL 
-                && getObjectType(object) == OBJECT_TYPE_TELEPORT
-                && object[5] != 0xFF)
+                && object[0] == 0)  // Type 0 = checkpoint/spawn point
             {
-                spawnObject = object;
-                break;
+                // Find the first checkpoint on screen 0 (starting screen)
+                if (object[1] == 0)
+                {
+                    spawnObject = object;
+                    break;
+                }
             }
         }
         
-        // If spawn point found, set it as the teleport target
+        // If spawn checkpoint found, set it as the teleport target
         if (spawnObject != NULL)
         {
             s16 targetX = (s16)getObjectWorldX(spawnObject);
