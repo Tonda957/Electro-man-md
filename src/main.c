@@ -1587,21 +1587,23 @@ int main(bool hardReset)
 
     // Start with teleport animation effect on level initialization
     {
-        // Find the spawn checkpoint (type 0 object) on starting screen
+        // Find the spawn checkpoint (type 0 object) on starting screen - the lowest one
         u16 objectIndex;
         const u8* spawnObject = NULL;
+        u8 maxY = 0;
         
         for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
         {
             const u8* object = getLevelObject(objectIndex);
             if (object != NULL 
-                && object[0] == 0)  // Type 0 = checkpoint/spawn point
+                && object[0] == 0  // Type 0 = checkpoint/spawn point
+                && object[1] == 0)  // Screen 0
             {
-                // Find the first checkpoint on screen 0 (starting screen)
-                if (object[1] == 0)
+                // Find the lowest checkpoint (highest Y value)
+                if (object[3] > maxY)
                 {
+                    maxY = object[3];
                     spawnObject = object;
-                    break;
                 }
             }
         }
