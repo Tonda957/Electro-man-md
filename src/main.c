@@ -822,6 +822,8 @@ static void beginTeleport(const u8* object)
     teleportTargetX = targetX;
     teleportTargetY = (targetY > PLAYER_HEIGHT)
         ? targetY - PLAYER_HEIGHT : 0;
+    playerX = teleportTargetX;
+    playerY = teleportTargetY;
     teleportTimer = 0;
     playerState = STATE_TELEPORT;
     playerVelocityY = 0;
@@ -1595,6 +1597,8 @@ int main(bool hardReset)
         teleportTargetX = spawnWorldX;
         teleportTargetY = (spawnWorldY > PLAYER_HEIGHT)
             ? spawnWorldY - PLAYER_HEIGHT : 0;
+        playerX = teleportTargetX;
+        playerY = teleportTargetY;
         
         playerState = STATE_TELEPORT;
         teleportTimer = 0;
