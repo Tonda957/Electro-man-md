@@ -1587,33 +1587,14 @@ int main(bool hardReset)
 
     // Start with teleport animation effect on level initialization
     {
-        // Find the spawn checkpoint (type 0 object) on starting screen - the FIRST one
-        u16 objectIndex;
-        const u8* spawnObject = NULL;
+        // Hardcoded spawn position: red checkpoint on platform at left side of room 0
+        // Grid coordinates (4, 6) -> World coordinates (104, 160)
+        const s16 spawnWorldX = 104;
+        const s16 spawnWorldY = 160;
         
-        for (objectIndex = 0; objectIndex < levelObjectCount; objectIndex++)
-        {
-            const u8* object = getLevelObject(objectIndex);
-            if (object != NULL 
-                && object[0] == 0  // Type 0 = checkpoint/spawn point
-                && object[1] == 0)  // Screen 0
-            {
-                // Use the first checkpoint found
-                spawnObject = object;
-                break;
-            }
-        }
-        
-        // If spawn checkpoint found, set it as the teleport target
-        if (spawnObject != NULL)
-        {
-            s16 targetX = (s16)getObjectWorldX(spawnObject);
-            s16 targetY = (s16)getObjectWorldY(spawnObject);
-            
-            teleportTargetX = targetX;
-            teleportTargetY = (targetY > PLAYER_HEIGHT)
-                ? targetY - PLAYER_HEIGHT : 0;
-        }
+        teleportTargetX = spawnWorldX;
+        teleportTargetY = (spawnWorldY > PLAYER_HEIGHT)
+            ? spawnWorldY - PLAYER_HEIGHT : 0;
         
         playerState = STATE_TELEPORT;
         teleportTimer = 0;
