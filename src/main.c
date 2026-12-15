@@ -1341,50 +1341,48 @@ static u16 getPlayerScreen(void)
 
 static void updateHud(void)
 {
-    char hudBuffer[32];
-    u8 diskIndex;
-    u8 weaponIndex;
-    char* ptr;
+    u8 segmentIndex;
+    u16 x, y;
+    u16 baseX = 1;
+    u16 baseY = 27;
 
+    /* Clear HUD line with spaces first */
+    char hudBuffer[40];
+    for (segmentIndex = 0; segmentIndex < 40; segmentIndex++)
+        hudBuffer[segmentIndex] = ' ';
+    hudBuffer[40] = '\0';
+    VDP_drawText(hudBuffer, 0, baseY);
+
+    /* Draw weapon level bar (LEFT: Blue)
+       Max weapon level = 3 (4 segments: 0,1,2,3)
+       Bar spans columns 1-4 (4 tiles wide) */
+    u8 weaponSegments = weaponLevel + 1;  /* 1-4 segments */
+    for (segmentIndex = 0; segmentIndex < weaponSegments; segmentIndex++)
+    {
+        x = baseX + segmentIndex;
+        y = baseY;
+        
+        /* Use tile from background plane and color it */
+        /* We set a blue block character in PAL1 */
+        VDP_setTextPalette(PAL1);
+        VDP_drawText("\x01", x, y);  /* Use a simple filled block */
+    }
+
+    /* Draw disk count bar (RIGHT: Red)
+       Max disks = 3 (3 segments)
+       Bar spans columns 36-38 (3 tiles wide, right-aligned) */
+    for (segmentIndex = 0; segmentIndex < collectedDiskCount; segmentIndex++)
+    {
+        x = 36 + segmentIndex;
+        y = baseY;
+        
+        /* Use red block character in PAL2 */
+        VDP_setTextPalette(PAL2);
+        VDP_drawText("\x01", x, y);  /* Use a simple filled block */
+    }
+    
+    /* Reset to default palette */
     VDP_setTextPalette(PAL0);
-
-    /* Clear the HUD line first */
-    for (diskIndex = 0; diskIndex < 24; diskIndex++)
-        hudBuffer[diskIndex] = ' ';
-    hudBuffer[24] = '\0';
-    VDP_drawText(hudBuffer, 0, 27);
-
-    /* Build HUD string with disk status */
-    ptr = hudBuffer;
-    *ptr++ = 'D';
-    *ptr++ = 'I';
-    *ptr++ = 'S';
-    *ptr++ = 'K';
-    *ptr++ = 'S';
-    *ptr++ = ':';
-    *ptr++ = '[';
-    for (diskIndex = 0; diskIndex < 3; diskIndex++)
-    {
-        *ptr++ = (diskIndex < collectedDiskCount) ? '*' : ' ';
-    }
-    *ptr++ = ']';
-    *ptr++ = ' ';
-
-    /* Add weapon level status */
-    *ptr++ = 'W';
-    *ptr++ = 'P';
-    *ptr++ = 'N';
-    *ptr++ = ':';
-    *ptr++ = '[';
-    for (weaponIndex = 0; weaponIndex < 4; weaponIndex++)
-    {
-        *ptr++ = (weaponIndex < (weaponLevel + 1)) ? '#' : ' ';
-    }
-    *ptr++ = ']';
-    *ptr = '\0';
-
-    /* Draw HUD centered at X=8..31 (approximately centered on screen) */
-    VDP_drawText(hudBuffer, 8, 27);
 }
 
 static void interactWithLevel(u16 screenNumber, bool downHeld)
