@@ -1,4 +1,21 @@
 
+## [2026-12-15] - PLAYER SPAWN POSITION FIX
+
+### 🎮 Fixed
+- **Player spawn position correction**
+  - Adjusted spawn coordinates on level initialization
+  - Changed `spawnWorldX` from 104 to 88 (moved left)
+  - Changed `spawnWorldY` from 148 to 160 (moved down to platform)
+  - Player now appears correctly on the platform instead of in the air to the right
+
+### 🔧 Technical Details
+- File: `src/main.c`
+- Lines modified: 1594-1596
+- Variables: `spawnWorldX`, `spawnWorldY` initialization
+- playerX/Y are correctly set to teleportTargetX/Y immediately after
+
+---
+
 ## [2026-12-11] - ADDRESS ERROR FIX
 
 ### 🐛 Fixed
