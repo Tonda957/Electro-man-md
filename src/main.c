@@ -1588,9 +1588,9 @@ int main(bool hardReset)
     // Start with teleport animation effect on level initialization
     {
         // Hardcoded spawn position: red checkpoint on platform at left side of room 0
-        // Grid coordinates (4, 6) -> World coordinates (104, 160)
+        // Grid coordinates (4, 6) -> World coordinates (104, 148)
         const s16 spawnWorldX = 104;
-        const s16 spawnWorldY = 160;
+        const s16 spawnWorldY = 148;
         
         teleportTargetX = spawnWorldX;
         teleportTargetY = (spawnWorldY > PLAYER_HEIGHT)
