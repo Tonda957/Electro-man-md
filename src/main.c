@@ -57,9 +57,13 @@
 #define RANDOM_INITIAL_DELAY 0xFF
 /* The original game animates at 20 ticks per second: one tick every 3 frames. */
 #define LEVEL_TICK_FRAMES 3
-#define MAX_EXPLOSIONS 8
-#define EXPLOSION_FRAME_COUNT 8
-#define EXPLOSION_SIZE 24
+/* Wall impact flashes (weapon_explosion.png): 8 frames of 24x24, one frame
+ * per game tick, so an impact lives IMPACT_LIFETIME frames. */
+#define MAX_IMPACTS 8
+#define IMPACT_FRAME_COUNT 8
+#define IMPACT_FRAME_DELAY LEVEL_TICK_FRAMES
+#define IMPACT_LIFETIME (IMPACT_FRAME_COUNT * IMPACT_FRAME_DELAY)
+#define IMPACT_SIZE 24
 /* weaponLevel: 0 = no weapon, 1..5 = weapon types (sheet rows 0..4). */
 #define MAX_WEAPON_LEVEL 5
 #define WEAPON_TYPE_COUNT MAX_WEAPON_LEVEL
@@ -186,10 +190,15 @@ static bool visibleObjectShown[MAX_SCREEN_OBJECTS];
 static u8 levelTickTimer;
 static u16 levelTick;
 
-static bool explosionActive[MAX_EXPLOSIONS];
-static s16 explosionWorldX[MAX_EXPLOSIONS];
-static s16 explosionWorldY[MAX_EXPLOSIONS];
-static u8 explosionFrame[MAX_EXPLOSIONS];
+typedef struct
+{
+    s16 x;          /* world position of the flash's top-left corner */
+    s16 y;
+    u8 timer;       /* frames remaining; 0 means the slot is free */
+    Sprite* sprite;
+} Impact;
+
+static Impact impacts[MAX_IMPACTS];
 
 // CRITICAL: Guard variable to detect array overflow
 static u32 guardAfter = 0xCAFEBABE;
@@ -197,7 +206,6 @@ static u32 guardAfter = 0xCAFEBABE;
 // Sprite pointers - moved to end after all arrays and guard variables
 static Sprite* playerSprite;
 static Sprite* shotSprite;
-static Sprite* explosionSprites[MAX_EXPLOSIONS];
 static Sprite* hudLeftLeds[HUD_LED_COUNT];
 static Sprite* hudRightLeds[HUD_LED_COUNT];
 static Sprite* hudDisks[HUD_DISK_COUNT];
@@ -775,92 +783,99 @@ static void endShot(void)
     SPR_setVisibility(shotSprite, HIDDEN);
 }
 
-static void spawnExplosion(s16 worldX, s16 worldY)
+static void spawnImpact(s16 worldX, s16 worldY)
 {
     u8 slot = 0;
     u8 index;
 
-    /* Reuse the most advanced explosion when every slot is busy. */
-    for (index = 0; index < MAX_EXPLOSIONS; index++)
+    /* Reuse the impact closest to expiring when every slot is busy. */
+    for (index = 0; index < MAX_IMPACTS; index++)
     {
-        if (!explosionActive[index])
+        if (impacts[index].timer == 0)
         {
             slot = index;
             break;
         }
-        if (explosionFrame[index] > explosionFrame[slot])
+        if (impacts[index].timer < impacts[slot].timer)
             slot = index;
     }
 
-    if (explosionSprites[slot] == NULL)
+    if (impacts[slot].sprite == NULL)
         return;
 
-    explosionActive[slot] = TRUE;
-    explosionWorldX[slot] = worldX;
-    explosionWorldY[slot] = worldY;
-    explosionFrame[slot] = 0;
-    SPR_setFrame(explosionSprites[slot], 0);
+    impacts[slot].x = worldX;
+    impacts[slot].y = worldY;
+    impacts[slot].timer = IMPACT_LIFETIME;
+    SPR_setFrame(impacts[slot].sprite, 0);
 }
 
 /* Visual-only wall hit, as xplode()/bow_end_proc in the original: the bow
- * bursts into three rings along its height, other shots into one. */
+ * bursts into three flashes along its height, other shots into one. */
 static void explodeShot(void)
 {
     const s16 direction = shotVelocityX > 0 ? 1 : -1;
 
     if (shotWeaponIndex == MAX_WEAPON_LEVEL - 1)
     {
-        spawnExplosion(shotWorldX - direction, shotWorldY);
-        spawnExplosion(shotWorldX + direction * 8, shotWorldY + 12);
-        spawnExplosion(shotWorldX + direction, shotWorldY + 24);
+        spawnImpact(shotWorldX - direction, shotWorldY);
+        spawnImpact(shotWorldX + direction * 8, shotWorldY + 12);
+        spawnImpact(shotWorldX + direction, shotWorldY + 24);
     }
     else
     {
         /* Single shots sit in the middle of the 24x48 sheet cell. */
-        spawnExplosion(
+        spawnImpact(
             shotWorldX,
-            shotWorldY + (SHOT_SPRITE_HEIGHT - EXPLOSION_SIZE) / 2);
+            shotWorldY + (SHOT_SPRITE_HEIGHT - IMPACT_SIZE) / 2);
     }
 }
 
-static void updateExplosions(u32 cameraX, u32 cameraY, bool tick)
+static void removeImpact(Impact* impact)
+{
+    impact->timer = 0;
+    if (impact->sprite != NULL)
+        SPR_setVisibility(impact->sprite, HIDDEN);
+}
+
+/* Runs every frame: counts each impact down, picks its animation frame from
+ * the remaining time and frees it once the timer runs out or it scrolls out. */
+static void updateImpacts(u32 cameraX, u32 cameraY)
 {
     u8 index;
 
-    for (index = 0; index < MAX_EXPLOSIONS; index++)
+    for (index = 0; index < MAX_IMPACTS; index++)
     {
-        Sprite* sprite = explosionSprites[index];
+        Impact* impact = &impacts[index];
         s16 screenX;
         s16 screenY;
+        u8 frame;
 
-        if (sprite == NULL)
+        if (impact->timer == 0 || impact->sprite == NULL)
             continue;
 
-        if (explosionActive[index] && tick)
+        impact->timer--;
+        if (impact->timer == 0)
         {
-            explosionFrame[index]++;
-            if (explosionFrame[index] >= EXPLOSION_FRAME_COUNT)
-                explosionActive[index] = FALSE;
-            else
-                SPR_setFrame(sprite, explosionFrame[index]);
+            removeImpact(impact);
+            continue;
         }
 
-        screenX = explosionWorldX[index] - (s16)cameraX;
-        screenY = explosionWorldY[index] - (s16)cameraY;
-        /* Explosions left behind in another room are dropped. */
-        if (explosionActive[index]
-            && (screenX + EXPLOSION_SIZE <= 0 || screenX >= LEVEL_SCREEN_WIDTH
-                || screenY + EXPLOSION_SIZE <= 0
-                || screenY >= LEVEL_SCREEN_HEIGHT))
-            explosionActive[index] = FALSE;
-
-        if (explosionActive[index])
+        screenX = impact->x - (s16)cameraX;
+        screenY = impact->y - (s16)cameraY;
+        /* Impacts left behind in another room are dropped. */
+        if (screenX + IMPACT_SIZE <= 0 || screenX >= LEVEL_SCREEN_WIDTH
+            || screenY + IMPACT_SIZE <= 0 || screenY >= LEVEL_SCREEN_HEIGHT)
         {
-            SPR_setPosition(sprite, screenX, screenY);
-            SPR_setVisibility(sprite, VISIBLE);
+            removeImpact(impact);
+            continue;
         }
-        else
-            SPR_setVisibility(sprite, HIDDEN);
+
+        frame = (IMPACT_LIFETIME - impact->timer) / IMPACT_FRAME_DELAY;
+        if (frame >= IMPACT_FRAME_COUNT)
+            frame = IMPACT_FRAME_COUNT - 1;
+        SPR_setFrame(impact->sprite, frame);
+        SPR_setPosition(impact->sprite, screenX, screenY);
+        SPR_setVisibility(impact->sprite, VISIBLE);
     }
 }
 
@@ -2000,18 +2015,22 @@ int main(bool hardReset)
     if (shotSprite != NULL)
         SPR_setVisibility(shotSprite, HIDDEN);
     {
-        u8 explosionIndex;
-        for (explosionIndex = 0; explosionIndex < MAX_EXPLOSIONS; explosionIndex++)
+        u8 impactIndex;
+        for (impactIndex = 0; impactIndex < MAX_IMPACTS; impactIndex++)
         {
-            explosionSprites[explosionIndex] = SPR_addSprite(
+            Impact* impact = &impacts[impactIndex];
+            impact->sprite = SPR_addSprite(
                 &WeaponExplosion,
                 0,
                 0,
                 TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0));
-            if (explosionSprites[explosionIndex] == NULL)
-                showError("EXPLOSION SPRITE ERROR");
-            SPR_setVisibility(explosionSprites[explosionIndex], HIDDEN);
-            explosionActive[explosionIndex] = FALSE;
+            if (impact->sprite == NULL)
+                showError("IMPACT SPRITE ERROR");
+            else
+                SPR_setVisibility(impact->sprite, HIDDEN);
+            impact->x = 0;
+            impact->y = 0;
+            impact->timer = 0;
         }
     }
     
@@ -2129,7 +2148,7 @@ int main(bool hardReset)
 
             if (tick)
                 tickObjectAnimations();
-            updateExplosions(cameraX, cameraY, tick);
+            updateImpacts(cameraX, cameraY);
         }
 
         if (cameraX != previousCameraX || cameraY != previousCameraY)
