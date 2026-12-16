@@ -34,10 +34,11 @@ HERO_ANIMATIONS = (
     ((2, 3),),
 )
 WEAPON_SHOT_ANIMATIONS = (
-    (tuple(range(8, 16)), tuple(range(8, 16))),
-    (tuple(range(16, 20)), tuple(range(20, 24))),
-    (tuple(range(24, 27)), tuple(range(28, 31))),
-    ((32, 33), (34, 35)),
+    (tuple(range(8, 16)), tuple(range(8, 16))),       # Level 0: Impulse
+    (tuple(range(16, 20)), tuple(range(20, 24))),     # Level 1: Pulse
+    (tuple(range(24, 27)), tuple(range(28, 31))),     # Level 2: Beam
+    ((32, 33), (34, 35)),                             # Level 3: Burst
+    ((36, 37), (38, 39)),                             # Level 4: Wave
 )
 
 

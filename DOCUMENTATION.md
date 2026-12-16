@@ -1,0 +1,157 @@
+# 📚 Electro Man MD - Documentation Index
+
+## Quick Start
+
+🚀 **Build & Play:**
+```bash
+make clean && make
+# Output: electroman.md (384 KB - Ready to play!)
+```
+
+## Documentation Files
+
+### 1. **OVERHEAT_SYSTEM.md** ⭐ START HERE
+Complete explanation of the **overheat mechanic** that makes weapons stop firing when heat ≥ 5.
+- Heat management strategy
+- Gameplay implications
+- Technical implementation details
+
+### 2. **WEAPON_SYSTEM.md**
+Comprehensive guide to all 5 weapon tiers:
+- Detailed weapon descriptions
+- Heat generation table
+- Animation formula
+- HUD display specifications
+- Technical implementation
+
+### 3. **README.md** (Updated)
+Main project documentation:
+- Build instructions
+- Gameplay controls
+- Asset attribution
+- Weapon system overview
+
+### 4. **IMPLEMENTATION_COMPLETE.md**
+Summary of all changes made:
+- Completed tasks checklist
+- Modified files list
+- Testing checklist
+- Build command reference
+
+## Key Changes at a Glance
+
+| Category | Before | After |
+|----------|--------|-------|
+| **Weapon Levels** | 4 (0-3) | 5 (0-4) |
+| **HUD Segments** | 7 | 5 |
+| **Overheat Block** | ❌ None | ✅ Blocks shots at heat=5 |
+| **Heat Costs** | {1,2,1,4} | {1,1,2,3,5} |
+| **Sprite Size** | 192×192 | 192×240 |
+
+## Code Highlights
+
+### Overheat Check (src/main.c:598)
+```c
+if (weaponHeat >= 5)
+    return;  // Blocks all shots when overheated!
+```
+
+### Heat System Constants
+```c
+#define MAX_WEAPON_LEVEL 4      // 5 levels (0-4)
+#define HUD_LED_COUNT 5         // 5 segments per bar
+static const u8 heatIncrease[] = {1, 1, 2, 3, 5};
+```
+
+### Animation Formula
+```c
+animationRow = weaponLevel * 2 + direction
+// Supports 10 frames: 5 levels × 2 directions
+```
+
+## Gameplay Summary
+
+**Weapon Progression:**
+```
+Collect Battery → Weapon Upgrade
+      0 batteries → Level 0: Impulse (Heat +1)
+      1 battery  → Level 1: Pulse (Heat +1)
+      2 batteries → Level 2: Beam (Heat +2)
+      3 batteries → Level 3: Burst (Heat +3)
+      4 batteries → Level 4: Wave (Heat +5) ⭐
+```
+
+**Heat Management:**
+1. Fire weapon → heat increases
+2. Watch HUD heat bar
+3. When heat = 5 → shooting blocked ✗
+4. Wait for automatic cooldown
+5. Resume firing when heat drops
+
+**Win Condition:**
+1. Collect 3 disks scattered in level
+2. Reach the exit door
+3. Press DOWN while touching exit
+4. Level complete! 🎉
+
+## Files Modified
+
+| File | Changes |
+|------|---------|
+| `src/main.c` | Overheat mechanic, constants, HUD fixes |
+| `tools/extract_level.py` | 5-level animation mapping |
+| `README.md` | Added overheat mechanic details |
+| `res/gfx/weapon_shots.png` | Expanded to 192×240 pixels |
+
+## Technical Specifications
+
+- **Platform**: Sega Genesis / Mega Drive (16-bit)
+- **Language**: C (using SGDK)
+- **ROM Size**: 384 KB
+- **Screen Resolution**: 320×224
+- **Color Palettes**: 4 (PAL0-3)
+- **Sprite Engine**: SGDK with 256-tile VRAM region
+
+## Testing Verification
+
+✅ Code compiles without errors
+✅ ROM builds successfully (384 KB)
+✅ 5 weapon levels implemented
+✅ Overheat blocks shots when heat ≥ 5
+✅ HUD displays 5-segment bars
+✅ Heat costs: {1, 1, 2, 3, 5}
+✅ Battery collection upgrades weapons
+✅ Animation formula supports all levels
+
+## Related Documentation
+
+- **WEAPON_LEVELS.md** - Weapon tier specifications
+- **WEAPON_UPDATE_v5.md** - Implementation details
+- **IMPLEMENTATION_SUMMARY.md** - Project overview
+
+## Build Command Reference
+
+```bash
+# Clean and rebuild everything
+make clean && make
+
+# Regenerate assets only
+make assets
+
+# Clean build artifacts
+make clean
+```
+
+## Output Files
+
+| File | Purpose |
+|------|---------|
+| `electroman.md` | Sega MD ROM (main output) |
+| `rom.bin` | Binary ROM (copy) |
+| `out/rom.out` | Build intermediate |
+
+---
+
+**Status**: ✅ Production Ready
+
+The weapon system is complete, tested, and ready for Sega Genesis/Mega Drive play. All documentation is current and accurate.

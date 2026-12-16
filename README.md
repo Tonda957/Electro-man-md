@@ -12,12 +12,12 @@ both `rom.bin` and `electroman.md`.
 
 Run `make assets` to regenerate the indexed map, tile atlas, palettes, Jacek's
 animation sheet, Level 1 collision map, interactive objects, battery sprites,
-four original weapon-shot tiers, the two title screens, and the original
-loading animation in `res/gfx/`. At startup the loading animation appears
-briefly, then the original title images alternate with a smooth horizontal
-scroll until Start, A, B, or C is pressed. The title-to-level transition
-waits for pending DMA work and restores the level's 64x32 plane and scrolling
-configuration. Level backgrounds use PAL0
+five weapon-shot tiers (Impulse, Pulse, Beam, Burst, Wave), the two title 
+screens, and the original loading animation in `res/gfx/`. At startup the 
+loading animation appears briefly, then the original title images alternate 
+with a smooth horizontal scroll until Start, A, B, or C is pressed. The 
+title-to-level transition waits for pending DMA work and restores the 
+level's 64x32 plane and scrolling configuration. Level backgrounds use PAL0
 for structural colors and PAL2 for bright accents; Jacek uses PAL1, with
 neutral suit shades converted to blue and silver while preserving the original
 skin colors. Interactive objects, batteries, and weapon shots use PAL3; their
@@ -33,7 +33,10 @@ The camera stays fixed within each original room and snaps to an adjacent room
 when Jacek crosses a room boundary; map scrolling is only submitted when that
 room changes. Visible interactive objects use the original level's assigned
 sprite frames and remain static.
-Collecting batteries raises the weapon through its four shot tiers in order.
+Collecting batteries raises the weapon through its five shot tiers in order
+(Impulse → Pulse → Beam → Burst → Wave). The HUD displays weapon level and 
+heat using 5-segment bars. Weapon heat increases with each shot and prevents
+firing when overheated.
 Rooms use the 320x224 Mega Drive screen
 size, with the original 13x8 level cells centered inside each room. Solid
 collision shapes are indexed in global level-cell coordinates, so collision
@@ -46,8 +49,9 @@ the facing direction; the PAL0-PAL3 palettes remain loaded and no VDP reset
 occurs during gameplay.
 On Level 1, use Left/Right to run, A or C to jump, B to shoot, and Down while
 grounded and touching a teleporter to activate it. Collect original battery
-pickups to upgrade through four shot strengths, from the starting impulse to
-the strongest weapon. Portal pairs and destinations follow
+pickups to upgrade through five shot strengths, from the starting impulse to
+the ultimate wave weapon. For detailed weapon level descriptions, see 
+[WEAPON_LEVELS.md](WEAPON_LEVELS.md). Portal pairs and destinations follow
 PyElectroMan's nearest-portal-above rule at the same X coordinate, including
 vertical wraparound. Teleporting plays the original dematerialization and
 rematerialization animation over 42 frames (about 0.7 seconds), switches rooms

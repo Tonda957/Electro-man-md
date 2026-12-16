@@ -31,8 +31,8 @@
 #define OBJECT_TYPE_BATTERY 1
 #define OBJECT_TYPE_DISK 5
 #define OBJECT_TYPE_EXIT 6
-#define MAX_WEAPON_LEVEL 3
-#define HUD_LED_COUNT 7
+#define MAX_WEAPON_LEVEL 4
+#define HUD_LED_COUNT 5
 #define HUD_DISK_COUNT 3
 #define HUD_X_LEFT 8
 #define HUD_X_DISKS 72
@@ -592,7 +592,11 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
 static void startShot(u32 cameraX, u32 cameraY)
 {
     const u8 direction = facingRight ? 0 : 1;
-    static const u8 heatIncrease[MAX_WEAPON_LEVEL + 1] = {1, 2, 1, 4};
+    static const u8 heatIncrease[MAX_WEAPON_LEVEL + 1] = {1, 1, 2, 3, 5};
+
+    // Block shots if weapon is overheated
+    if (weaponHeat >= 5)
+        return;
 
     // CRITICAL: Check for corrupted pointer (odd address) at the very start
     if ((u32)shotSprite & 1)
@@ -1358,33 +1362,30 @@ static u16 getPlayerScreen(void)
     return screenRow * 16 + screenColumn;
 }
 
-static const u8 hudHeatMapping[7][6] = {
-    {2, 3, 3, 3, 3, 3},
-    {0, 3, 3, 3, 3, 3},
-    {0, 0, 3, 3, 3, 3},
-    {0, 0, 1, 3, 3, 3},
-    {0, 0, 1, 2, 3, 3},
-    {0, 0, 1, 2, 2, 3},
-    {0, 0, 1, 2, 2, 2}
+static const u8 hudHeatMapping[6][5] = {
+    {2, 3, 3, 3, 3},
+    {0, 3, 3, 3, 3},
+    {0, 1, 3, 3, 3},
+    {0, 1, 2, 3, 3},
+    {0, 1, 2, 2, 3},
+    {0, 1, 2, 2, 2}
 };
 
-static const u8 hudWeaponMapping[7][6] = {
-    {2, 3, 3, 3, 3, 3},
-    {2, 1, 3, 3, 3, 3},
-    {2, 1, 0, 3, 3, 3},
-    {2, 1, 0, 0, 3, 3},
-    {2, 1, 0, 0, 0, 3},
-    {2, 1, 0, 0, 0, 0},
-    {2, 1, 0, 0, 0, 0}
+static const u8 hudWeaponMapping[5][5] = {
+    {2, 3, 3, 3, 3},
+    {2, 1, 3, 3, 3},
+    {2, 1, 0, 3, 3},
+    {2, 1, 0, 0, 3},
+    {2, 1, 0, 0, 0}
 };
 
-static void drawHudBar(Sprite** leds, const u8 mapping[7][6],
+static void drawHudBar(Sprite** leds, const u8 mapping[6][5],
                        u8 value, s16 x)
 {
     u8 led;
 
-    if (value >= 7)
-        value = 6;
+    if (value >= 5)
+        value = 4;
 
     for (led = 0; led < HUD_LED_COUNT; led++)
     {
@@ -1392,8 +1393,7 @@ static void drawHudBar(Sprite** leds, const u8 mapping[7][6],
             showError("HUD SPRITE ERROR");
         else
         {
-            SPR_setFrame(leds[led],
-                led < 6 ? mapping[value][led] : 4);
+            SPR_setFrame(leds[led], mapping[value][led]);
             SPR_setPosition(leds[led], x + led * 8, HUD_Y);
         }
     }
