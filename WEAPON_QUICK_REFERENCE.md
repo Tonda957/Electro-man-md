@@ -98,7 +98,6 @@ Rows: 0-1 (Level 0), 2-3 (Level 1), 4-5 (Level 2), 6-7 (Level 3), 8-9 (Level 4)
 | src/main.c | Массивы [4] → [5], PAL3 → PAL1 |
 | WEAPON_SYSTEM.md | Обновлена спецификация |
 | CHANGELOG.md | Новая запись |
-| FIVE_LEVEL_WEAPON_UPDATE.md | Полный отчет |
 | electroman.md | Пересобран (ROM) |
 
 ## Ключевые улучшения

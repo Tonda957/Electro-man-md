@@ -40,7 +40,7 @@
 ## Документация
 
 Начни отсюда:
-- [ГОТОВО.md](ГОТОВО.md) - Итоговая информация (на русском)
+- [README.md](README.md) - Общая информация о проекте
 - [OVERHEAT_SYSTEM.md](OVERHEAT_SYSTEM.md) - Система перегрева
 - [WEAPON_SYSTEM.md](WEAPON_SYSTEM.md) - Полное описание оружия
 

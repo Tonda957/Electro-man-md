@@ -31,12 +31,8 @@ Main project documentation:
 - Asset attribution
 - Weapon system overview
 
-### 4. **IMPLEMENTATION_COMPLETE.md**
-Summary of all changes made:
-- Completed tasks checklist
-- Modified files list
-- Testing checklist
-- Build command reference
+### 4. **CHANGELOG.md**
+History of all changes made to the project.
 
 ## Key Changes at a Glance
 
@@ -139,8 +135,8 @@ Collect Battery → Weapon Upgrade
 ## Related Documentation
 
 - **WEAPON_LEVELS.md** - Weapon tier specifications
-- **WEAPON_UPDATE_v5.md** - Implementation details
-- **IMPLEMENTATION_SUMMARY.md** - Project overview
+- **WEAPON_QUICK_REFERENCE.md** - Quick weapon reference
+- **CHANGELOG.md** - Change history
 
 ## Build Command Reference
 
