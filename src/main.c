@@ -1342,32 +1342,38 @@ static u16 getPlayerScreen(void)
 
 static void updateHud(void)
 {
-    u16 x;
+    u8 i;
+    char barText[5] = {0};
     
     /* Blue weapon level bar (LEFT side) */
-    /* Max weapon level = 3, so 4 segments (0,1,2,3) */
+    /* weaponLevel: 0,1,2,3 -> display 1,2,3,4 segments */
     u8 weaponSegments = weaponLevel + 1;
     
-    /* Clear blue bar area (4 tiles wide) */
-    VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL0, 0, 0, 0, 0), 1, 27, 4, 1);
-    
-    /* Fill blue bar with weapon segments using PAL1 */
-    if (weaponSegments > 0)
+    /* Build blue bar string with # symbols */
+    for (i = 0; i < weaponSegments && i < 4; i++)
     {
-        VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL1, 0, 0, 0, HUD_TILE_INDEX), 1, 27, weaponSegments, 1);
+        barText[i] = '#';
     }
+    barText[i] = '\0';
+    
+    /* Set blue color and draw weapon bar at left (x=1, y=27) */
+    PAL_setColor(PAL0 * 16 + 15, RGB24_TO_VDPCOLOR(0x0066FF));
+    VDP_drawText(barText, 1, 27);
     
     /* Red disk count bar (RIGHT side) */
-    /* Max disks = 3, so 3 segments */
+    /* collectedDiskCount: 0,1,2,3 */
+    char diskBarText[4] = {0};
     
-    /* Clear red bar area (3 tiles wide) */
-    VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL0, 0, 0, 0, 0), 36, 27, 3, 1);
-    
-    /* Fill red bar with disk count segments using PAL2 */
-    if (collectedDiskCount > 0)
+    /* Build red bar string with # symbols */
+    for (i = 0; i < collectedDiskCount && i < 3; i++)
     {
-        VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL2, 0, 0, 0, HUD_TILE_INDEX), 36, 27, collectedDiskCount, 1);
+        diskBarText[i] = '#';
     }
+    diskBarText[i] = '\0';
+    
+    /* Set red color and draw disk bar at right (x=36, y=27) */
+    PAL_setColor(PAL0 * 16 + 15, RGB24_TO_VDPCOLOR(0xFF0000));
+    VDP_drawText(diskBarText, 36, 27);
 }
 
 static void interactWithLevel(u16 screenNumber, bool downHeld)
