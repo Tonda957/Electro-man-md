@@ -1341,48 +1341,32 @@ static u16 getPlayerScreen(void)
 
 static void updateHud(void)
 {
-    u8 segmentIndex;
-    u16 x, y;
-    u16 baseX = 1;
-    u16 baseY = 27;
-
-    /* Clear HUD line with spaces first */
-    char hudBuffer[40];
-    for (segmentIndex = 0; segmentIndex < 40; segmentIndex++)
-        hudBuffer[segmentIndex] = ' ';
-    hudBuffer[40] = '\0';
-    VDP_drawText(hudBuffer, 0, baseY);
-
-    /* Draw weapon level bar (LEFT: Blue)
-       Max weapon level = 3 (4 segments: 0,1,2,3)
-       Bar spans columns 1-4 (4 tiles wide) */
-    u8 weaponSegments = weaponLevel + 1;  /* 1-4 segments */
-    for (segmentIndex = 0; segmentIndex < weaponSegments; segmentIndex++)
+    u16 x;
+    
+    /* Blue weapon level bar (LEFT side) */
+    /* Max weapon level = 3, so 4 segments (0,1,2,3) */
+    u8 weaponSegments = weaponLevel + 1;
+    
+    /* Clear blue bar area (4 tiles wide) */
+    VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL0, 0, 0, 0), 1, 27, 4, 1);
+    
+    /* Fill blue bar with weapon segments using PAL1 */
+    if (weaponSegments > 0)
     {
-        x = baseX + segmentIndex;
-        y = baseY;
-        
-        /* Use tile from background plane and color it */
-        /* We set a blue block character in PAL1 */
-        VDP_setTextPalette(PAL1);
-        VDP_drawText("\x01", x, y);  /* Use a simple filled block */
-    }
-
-    /* Draw disk count bar (RIGHT: Red)
-       Max disks = 3 (3 segments)
-       Bar spans columns 36-38 (3 tiles wide, right-aligned) */
-    for (segmentIndex = 0; segmentIndex < collectedDiskCount; segmentIndex++)
-    {
-        x = 36 + segmentIndex;
-        y = baseY;
-        
-        /* Use red block character in PAL2 */
-        VDP_setTextPalette(PAL2);
-        VDP_drawText("\x01", x, y);  /* Use a simple filled block */
+        VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL1, 0, 0, 0), 1, 27, weaponSegments, 1);
     }
     
-    /* Reset to default palette */
-    VDP_setTextPalette(PAL0);
+    /* Red disk count bar (RIGHT side) */
+    /* Max disks = 3, so 3 segments */
+    
+    /* Clear red bar area (3 tiles wide) */
+    VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL0, 0, 0, 0), 36, 27, 3, 1);
+    
+    /* Fill red bar with disk count segments using PAL2 */
+    if (collectedDiskCount > 0)
+    {
+        VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL2, 0, 0, 0), 36, 27, collectedDiskCount, 1);
+    }
 }
 
 static void interactWithLevel(u16 screenNumber, bool downHeld)
