@@ -44,7 +44,8 @@
 #define HUD_X_LEFT 8
 #define HUD_X_DISKS 72
 #define HUD_X_RIGHT 256
-#define HUD_Y 176
+/* Rooms occupy y 16..208; the HUD sits in the empty 16 px band below them. */
+#define HUD_Y 212
 #define TELEPORT_DURATION 42
 #define TELEPORT_HALF_DURATION (TELEPORT_DURATION / 2)
 #define TELEPORT_FRAME_DURATION 4
