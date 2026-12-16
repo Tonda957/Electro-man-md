@@ -31,8 +31,11 @@
 #define OBJECT_TYPE_BATTERY 1
 #define OBJECT_TYPE_DISK 5
 #define OBJECT_TYPE_EXIT 6
-#define MAX_WEAPON_LEVEL 4
-#define HUD_LED_COUNT 5
+/* weaponLevel: 0 = no weapon, 1..5 = weapon types (sheet rows 0..4). */
+#define MAX_WEAPON_LEVEL 5
+#define WEAPON_TYPE_COUNT MAX_WEAPON_LEVEL
+#define HUD_LED_COUNT 6
+#define HUD_MAX_VALUE 5
 #define HUD_DISK_COUNT 3
 #define HUD_X_LEFT 8
 #define HUD_X_DISKS 72
@@ -105,21 +108,22 @@ static u8 animationFrame;
 static u8 runAnimationTimer;
 static u8 shootingTimer;
 
-static const u8 shotHitboxLeft[5][2] = {
+static const u8 shotHitboxLeft[WEAPON_TYPE_COUNT][2] = {
     {5, 5}, {1, 6}, {1, 8}, {1, 11}, {2, 10}
 };
-static const u8 shotHitboxTop[5] = {11, 8, 9, 10, 6};
-static const u8 shotHitboxWidth[5] = {14, 17, 15, 12, 20};
-static const u8 shotHitboxHeight[5] = {2, 8, 5, 3, 12};
+static const u8 shotHitboxTop[WEAPON_TYPE_COUNT] = {11, 8, 9, 10, 6};
+static const u8 shotHitboxWidth[WEAPON_TYPE_COUNT] = {14, 17, 15, 12, 20};
+static const u8 shotHitboxHeight[WEAPON_TYPE_COUNT] = {2, 8, 5, 3, 12};
 static bool shotActive;
 static s16 shotWorldX;
 static s16 shotWorldY;
 static s16 shotVelocityX;
 static u8 shotCooldown;
-static u8 shotWeaponLevel;
+/* Sheet row index (0..4) of the active shot: weaponLevel - 1. */
+static u8 shotWeaponIndex;
 static u8 shotAnimationFrame;
 static u8 shotAnimationTimer;
-static const u8 shotAnimationFrameCounts[5] = {8, 4, 3, 2, 6};
+static const u8 shotAnimationFrameCounts[WEAPON_TYPE_COUNT] = {8, 4, 3, 2, 2};
 static u16 visibleScreen = 0xFFFF;
 
 // CRITICAL: Guard variables to detect buffer overflow
@@ -485,7 +489,7 @@ static void updatePlayer(s16 horizontalInput, bool jumpPressed)
 static void updateShotSprite(u32 cameraX, u32 cameraY)
 {
     const u8 direction = shotVelocityX > 0 ? 0 : 1;
-    u16 animationRow = (u16)shotWeaponLevel * 2 + direction;
+    u16 animationRow = (u16)shotWeaponIndex * 2 + direction;
     const Animation* shotAnimation;
 
     // CRITICAL: Check for corrupted pointer (odd address) at the very start
@@ -504,7 +508,7 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
         return;
     }
 
-    if (shotWeaponLevel > MAX_WEAPON_LEVEL)
+    if (shotWeaponIndex >= WEAPON_TYPE_COUNT)
     {
         showError("SHOT SPRITE LEVEL ERROR");
         shotActive = FALSE;
@@ -592,7 +596,7 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
 static void startShot(u32 cameraX, u32 cameraY)
 {
     const u8 direction = facingRight ? 0 : 1;
-    static const u8 heatIncrease[MAX_WEAPON_LEVEL + 1] = {1, 1, 2, 3, 5};
+    static const u8 heatIncrease[MAX_WEAPON_LEVEL + 1] = {0, 1, 1, 2, 3, 5};
 
     // Block shots if weapon is overheated
     if (weaponHeat >= 5)
@@ -614,24 +618,24 @@ static void startShot(u32 cameraX, u32 cameraY)
         return;
     }
 
-    if (weaponLevel > MAX_WEAPON_LEVEL)
+    if (weaponLevel == 0 || weaponLevel > MAX_WEAPON_LEVEL)
     {
         showError("WEAPON LEVEL ERROR");
         return;
     }
 
-    shotWeaponLevel = weaponLevel;
+    shotWeaponIndex = weaponLevel - 1;
 
     shotActive = TRUE;
     
     shotVelocityX = facingRight ? 6 : -6;
     shotWorldX = playerX
         + (facingRight ? PLAYER_RIGHT_MUZZLE_X : PLAYER_LEFT_MUZZLE_X)
-        - shotHitboxLeft[shotWeaponLevel][direction]
-        - shotHitboxWidth[shotWeaponLevel] / 2;
+        - shotHitboxLeft[shotWeaponIndex][direction]
+        - shotHitboxWidth[shotWeaponIndex] / 2;
     shotWorldY = playerY + PLAYER_HEIGHT / 2
-        - shotHitboxTop[shotWeaponLevel]
-        - shotHitboxHeight[shotWeaponLevel] / 2;
+        - shotHitboxTop[shotWeaponIndex]
+        - shotHitboxHeight[shotWeaponIndex] / 2;
     shotAnimationFrame = 0;
     shotAnimationTimer = 0;
     shotCooldown = 8;
@@ -642,12 +646,12 @@ static void startShot(u32 cameraX, u32 cameraY)
         weaponHeat += heatIncrease[weaponLevel];
     weaponHeatCooldown = 4;
     if (rectangleHitsSolid(
-            shotWorldX + shotHitboxLeft[shotWeaponLevel][direction],
-            shotWorldY + shotHitboxTop[shotWeaponLevel],
+            shotWorldX + shotHitboxLeft[shotWeaponIndex][direction],
+            shotWorldY + shotHitboxTop[shotWeaponIndex],
             0,
             0,
-            shotHitboxWidth[shotWeaponLevel],
-            shotHitboxHeight[shotWeaponLevel]))
+            shotHitboxWidth[shotWeaponIndex],
+            shotHitboxHeight[shotWeaponIndex]))
     {
         endShot();
         return;
@@ -737,7 +741,7 @@ static void updateShot(u32 cameraX, u32 cameraY)
         return;
     }
 
-    if (shotWeaponLevel > MAX_WEAPON_LEVEL)
+    if (shotWeaponIndex >= WEAPON_TYPE_COUNT)
     {
         showError("SHOT: WEAPON LEVEL OVERFLOW");
         endShot();
@@ -753,12 +757,12 @@ static void updateShot(u32 cameraX, u32 cameraY)
         || shotWorldX + SHOT_SPRITE_SIZE > screenLeft + LEVEL_SCREEN_WIDTH
         || shotScreenY + SHOT_SPRITE_SIZE > LEVEL_SCREEN_HEIGHT
         || rectangleHitsSolid(
-            shotWorldX + shotHitboxLeft[shotWeaponLevel][direction],
-            shotWorldY + shotHitboxTop[shotWeaponLevel],
+            shotWorldX + shotHitboxLeft[shotWeaponIndex][direction],
+            shotWorldY + shotHitboxTop[shotWeaponIndex],
             0,
             0,
-            shotHitboxWidth[shotWeaponLevel],
-            shotHitboxHeight[shotWeaponLevel]))
+            shotHitboxWidth[shotWeaponIndex],
+            shotHitboxHeight[shotWeaponIndex]))
     {
         endShot();
         return;
@@ -769,7 +773,7 @@ static void updateShot(u32 cameraX, u32 cameraY)
     {
         shotAnimationTimer = 0;
         shotAnimationFrame =
-            (shotAnimationFrame + 1) % shotAnimationFrameCounts[shotWeaponLevel];
+            (shotAnimationFrame + 1) % shotAnimationFrameCounts[shotWeaponIndex];
     }
     
     // PROTECTION: Check before calling updateShotSprite
@@ -1362,30 +1366,32 @@ static u16 getPlayerScreen(void)
     return screenRow * 16 + screenColumn;
 }
 
-static const u8 hudHeatMapping[6][5] = {
-    {2, 3, 3, 3, 3},
-    {0, 3, 3, 3, 3},
-    {0, 1, 3, 3, 3},
-    {0, 1, 2, 3, 3},
-    {0, 1, 2, 2, 3},
-    {0, 1, 2, 2, 2}
+static const u8 hudHeatMapping[HUD_MAX_VALUE + 1][HUD_LED_COUNT] = {
+    {2, 3, 3, 3, 3, 3},
+    {0, 3, 3, 3, 3, 3},
+    {0, 0, 3, 3, 3, 3},
+    {0, 0, 1, 3, 3, 3},
+    {0, 0, 1, 2, 3, 3},
+    {0, 0, 1, 2, 2, 3}
 };
 
-static const u8 hudWeaponMapping[5][5] = {
-    {2, 3, 3, 3, 3},
-    {2, 1, 3, 3, 3},
-    {2, 1, 0, 3, 3},
-    {2, 1, 0, 0, 3},
-    {2, 1, 0, 0, 0}
+static const u8 hudWeaponMapping[HUD_MAX_VALUE + 1][HUD_LED_COUNT] = {
+    {2, 3, 3, 3, 3, 3},
+    {2, 1, 3, 3, 3, 3},
+    {2, 1, 0, 3, 3, 3},
+    {2, 1, 0, 0, 3, 3},
+    {2, 1, 0, 0, 0, 3},
+    {2, 1, 0, 0, 0, 0}
 };
 
-static void drawHudBar(Sprite** leds, const u8 mapping[6][5],
+static void drawHudBar(Sprite** leds,
+                       const u8 mapping[HUD_MAX_VALUE + 1][HUD_LED_COUNT],
                        u8 value, s16 x)
 {
     u8 led;
 
-    if (value >= 5)
-        value = 4;
+    if (value > HUD_MAX_VALUE)
+        value = HUD_MAX_VALUE;
 
     for (led = 0; led < HUD_LED_COUNT; led++)
     {

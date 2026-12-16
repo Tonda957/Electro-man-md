@@ -58,15 +58,16 @@ if (weaponHeat >= 5)
 
 ### Heat System Constants
 ```c
-#define MAX_WEAPON_LEVEL 4      // 5 levels (0-4)
-#define HUD_LED_COUNT 5         // 5 segments per bar
-static const u8 heatIncrease[] = {1, 1, 2, 3, 5};
+#define MAX_WEAPON_LEVEL 5      // 0 = no weapon, 1-5 = weapon types
+#define HUD_LED_COUNT 6         // 6 segments per bar
+static const u8 heatIncrease[] = {0, 1, 1, 2, 3, 5};
 ```
 
 ### Animation Formula
 ```c
-animationRow = weaponLevel * 2 + direction
-// Supports 10 frames: 5 levels × 2 directions
+shotWeaponIndex = weaponLevel - 1          // sheet row pair 0..4
+animationRow = shotWeaponIndex * 2 + direction
+// 10 animation rows: 5 weapon types × 2 directions
 ```
 
 ## Gameplay Summary
