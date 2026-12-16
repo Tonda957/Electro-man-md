@@ -46,7 +46,7 @@ Summary of all changes made:
 | **HUD Segments** | 7 | 5 |
 | **Overheat Block** | ❌ None | ✅ Blocks shots at heat=5 |
 | **Heat Costs** | {1,2,1,4} | {1,1,2,3,5} |
-| **Sprite Size** | 192×192 | 192×240 |
+| **Sprite Size** | 192×192 (24×24 cells) | 192×480 (24×48 cells, bow = top+bottom) |
 
 ## Code Highlights
 
@@ -67,19 +67,31 @@ static const u8 heatIncrease[] = {0, 1, 1, 2, 3, 5};
 ```c
 shotWeaponIndex = weaponLevel - 1          // sheet row pair 0..4
 animationRow = shotWeaponIndex * 2 + direction
-// 10 animation rows: 5 weapon types × 2 directions
+// 10 animation rows: 5 weapon types × 2 directions (right, left)
+// frames per row: {8, 4, 3, 2, 1}; the shot sprite uses PAL3 (objects palette)
 ```
+
+**weapon_shots.png row order** (24×48 cells, verified against the original `weapons.ggs`):
+
+| Rows | Level | Look | Frames | Notes |
+|------|-------|------|--------|-------|
+| 0–1 | 1 Impulse | white→blue bolt | 8 | short range: vanishes after one cycle |
+| 2–3 | 2 Pulse | red/yellow fireballs | 4 | |
+| 4–5 | 3 Beam | green capsules | 3 | |
+| 6–7 | 4 Burst | pink dash | 2 | |
+| 8–9 | 5 Bow | red wave, 24×48 | 1 | top + bottom sprite stacked, no animation |
 
 ## Gameplay Summary
 
 **Weapon Progression:**
 ```
 Collect Battery → Weapon Upgrade
-      0 batteries → Level 0: Impulse (Heat +1)
-      1 battery  → Level 1: Pulse (Heat +1)
-      2 batteries → Level 2: Beam (Heat +2)
-      3 batteries → Level 3: Burst (Heat +3)
-      4 batteries → Level 4: Wave (Heat +5) ⭐
+      0 batteries → Level 0: no weapon
+      1 battery   → Level 1: Impulse, blue bolt (Heat +1)
+      2 batteries → Level 2: Pulse, fireballs (Heat +1)
+      3 batteries → Level 3: Beam, green (Heat +2)
+      4 batteries → Level 4: Burst, pink (Heat +3)
+      5 batteries → Level 5: Bow, red wave (Heat +5) ⭐
 ```
 
 **Heat Management:**
@@ -102,7 +114,7 @@ Collect Battery → Weapon Upgrade
 | `src/main.c` | Overheat mechanic, constants, HUD fixes |
 | `tools/extract_level.py` | 5-level animation mapping |
 | `README.md` | Added overheat mechanic details |
-| `res/gfx/weapon_shots.png` | Expanded to 192×240 pixels |
+| `res/gfx/weapon_shots.png` | 192×480 pixels, 24×48 cells (bow assembled from two sprites) |
 
 ## Technical Specifications
 

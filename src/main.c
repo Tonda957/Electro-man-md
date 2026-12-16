@@ -14,8 +14,12 @@
 #define SPRITE_VRAM_TILE_COUNT 384
 #define LEVEL1_TILE_INDEX (TILE_USERINDEX + SPRITE_VRAM_TILE_COUNT)
 #define HUD_TILE_INDEX (LEVEL1_TILE_INDEX + Level1Tiles.numTile)
-#define SHOT_SPRITE_SIZE 24
+/* weapon_shots.png cells are 24x48: levels 1-4 are centered, level 5 (bow) fills the cell. */
+#define SHOT_SPRITE_WIDTH 24
+#define SHOT_SPRITE_HEIGHT 48
 #define SHOT_ANIMATION_FRAME_DELAY 2
+/* Level 1 (Impulse) is short ranged: it vanishes after one animation cycle. */
+#define SHOT_SHORT_RANGE_LEVEL 1
 #define PLAYER_LEFT_MUZZLE_X 2
 #define PLAYER_RIGHT_MUZZLE_X 23
 #define LEVEL_SCREEN_COLUMNS 13
@@ -108,12 +112,14 @@ static u8 animationFrame;
 static u8 runAnimationTimer;
 static u8 shootingTimer;
 
+/* Hitboxes inside the 24x48 sheet cell, indexed by weaponLevel - 1
+ * (1 Impulse, 2 Pulse, 3 Beam, 4 Burst, 5 Bow). */
 static const u8 shotHitboxLeft[WEAPON_TYPE_COUNT][2] = {
-    {5, 5}, {1, 6}, {1, 8}, {1, 11}, {2, 10}
+    {5, 5}, {1, 6}, {1, 8}, {1, 11}, {1, 8}
 };
-static const u8 shotHitboxTop[WEAPON_TYPE_COUNT] = {11, 8, 9, 10, 6};
-static const u8 shotHitboxWidth[WEAPON_TYPE_COUNT] = {14, 17, 15, 12, 20};
-static const u8 shotHitboxHeight[WEAPON_TYPE_COUNT] = {2, 8, 5, 3, 12};
+static const u8 shotHitboxTop[WEAPON_TYPE_COUNT] = {23, 20, 21, 22, 6};
+static const u8 shotHitboxWidth[WEAPON_TYPE_COUNT] = {14, 17, 15, 12, 15};
+static const u8 shotHitboxHeight[WEAPON_TYPE_COUNT] = {2, 8, 5, 3, 36};
 static bool shotActive;
 static s16 shotWorldX;
 static s16 shotWorldY;
@@ -123,7 +129,8 @@ static u8 shotCooldown;
 static u8 shotWeaponIndex;
 static u8 shotAnimationFrame;
 static u8 shotAnimationTimer;
-static const u8 shotAnimationFrameCounts[WEAPON_TYPE_COUNT] = {8, 4, 3, 2, 2};
+/* Frames per sheet row; the bow is a single static top+bottom frame. */
+static const u8 shotAnimationFrameCounts[WEAPON_TYPE_COUNT] = {8, 4, 3, 2, 1};
 static u16 visibleScreen = 0xFFFF;
 
 // CRITICAL: Guard variables to detect buffer overflow
@@ -751,11 +758,11 @@ static void updateShot(u32 cameraX, u32 cameraY)
     shotWorldX += shotVelocityX;
     shotScreenX = shotWorldX - screenLeft;
     shotScreenY = shotWorldY - (s16)cameraY;
-    if (shotScreenX + SHOT_SPRITE_SIZE <= 0
+    if (shotScreenX + SHOT_SPRITE_WIDTH <= 0
         || shotScreenX >= LEVEL_SCREEN_WIDTH
         || shotScreenY < 0
-        || shotWorldX + SHOT_SPRITE_SIZE > screenLeft + LEVEL_SCREEN_WIDTH
-        || shotScreenY + SHOT_SPRITE_SIZE > LEVEL_SCREEN_HEIGHT
+        || shotWorldX + SHOT_SPRITE_WIDTH > screenLeft + LEVEL_SCREEN_WIDTH
+        || shotScreenY + SHOT_SPRITE_HEIGHT > LEVEL_SCREEN_HEIGHT
         || rectangleHitsSolid(
             shotWorldX + shotHitboxLeft[shotWeaponIndex][direction],
             shotWorldY + shotHitboxTop[shotWeaponIndex],
@@ -772,8 +779,16 @@ static void updateShot(u32 cameraX, u32 cameraY)
     if (shotAnimationTimer >= SHOT_ANIMATION_FRAME_DELAY)
     {
         shotAnimationTimer = 0;
-        shotAnimationFrame =
-            (shotAnimationFrame + 1) % shotAnimationFrameCounts[shotWeaponIndex];
+        shotAnimationFrame++;
+        if (shotAnimationFrame >= shotAnimationFrameCounts[shotWeaponIndex])
+        {
+            shotAnimationFrame = 0;
+            if (shotWeaponIndex == SHOT_SHORT_RANGE_LEVEL - 1)
+            {
+                endShot();
+                return;
+            }
+        }
     }
     
     // PROTECTION: Check before calling updateShotSprite
@@ -1639,12 +1654,13 @@ int main(bool hardReset)
     if (playerDefinition != NULL)
         playerSprite = SPR_addSprite(
             playerDefinition, playerX, playerY, spriteAttributes);
+    /* The shot sheet shares the level objects palette (PAL3), not the hero's. */
     if (shotDefinition != NULL)
         shotSprite = SPR_addSprite(
             shotDefinition,
             0,
             0,
-            TILE_ATTR_FULL(PAL1, TRUE, FALSE, FALSE, 0));
+            TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0));
     if ((u32)shotSprite & 1)
         showError("BAD SPRITE FROM ADD");
     if (playerSprite == NULL || shotSprite == NULL)

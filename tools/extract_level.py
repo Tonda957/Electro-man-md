@@ -33,13 +33,19 @@ HERO_ANIMATIONS = (
     ((0, 1),),
     ((2, 3),),
 )
+# Weapon sheet rows, in weapon level order (sheet row = (level - 1) * 2 + dir,
+# dir 0 = right, 1 = left). Each entry is (right_frames, left_frames); a frame
+# is a tuple of weapons.ggs sprite ids stacked vertically inside a 24x48 cell.
+# Levels 1-4 are single 24x24 sprites centered in the cell; the level 5 bow is
+# drawn by the original game as a top + bottom sprite pair and never animates.
 WEAPON_SHOT_ANIMATIONS = (
-    (tuple(range(8, 16)), tuple(range(8, 16))),       # Level 0: Impulse
-    (tuple(range(16, 20)), tuple(range(20, 24))),     # Level 1: Pulse
-    (tuple(range(24, 27)), tuple(range(28, 31))),     # Level 2: Beam
-    ((32, 33), (34, 35)),                             # Level 3: Burst
-    ((36, 37), (38, 39)),                             # Level 4: Wave
+    (tuple((s,) for s in range(8, 16)), tuple((s,) for s in range(8, 16))),    # 1: Impulse (blue bolt)
+    (tuple((s,) for s in range(16, 20)), tuple((s,) for s in range(20, 24))),  # 2: Pulse (fireballs)
+    (tuple((s,) for s in range(24, 27)), tuple((s,) for s in range(28, 31))),  # 3: Beam (green)
+    (((32,), (33,)), ((34,), (35,))),                                          # 4: Burst (pink)
+    (((36, 37),), ((38, 39),)),                                                # 5: Bow (red wave)
 )
+WEAPON_FRAME_HEIGHT = 48
 
 
 def sega_color(color):
@@ -313,11 +319,12 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
 
     for animation in WEAPON_SHOT_ANIMATIONS:
         for frames in animation:
-            for sprite_id in frames:
-                sprite = weapon_sprites[sprite_id]
-                if sprite is None:
-                    raise ValueError(f"Weapon sprite {sprite_id} is missing")
-                histogram.update(color for color in sprite if color)
+            for frame in frames:
+                for sprite_id in frame:
+                    sprite = weapon_sprites[sprite_id]
+                    if sprite is None:
+                        raise ValueError(f"Weapon sprite {sprite_id} is missing")
+                    histogram.update(color for color in sprite if color)
 
     colors = make_palette(source_palette, histogram)
     translation = make_translation(source_palette, colors)
@@ -399,15 +406,20 @@ def create_weapon_assets(sprites_dir, translation, palette, output_dir):
     rows = []
     for animation in WEAPON_SHOT_ANIMATIONS:
         for frames in animation:
-            for y in range(24):
-                row = bytearray(frame_count * 24)
-                for frame, sprite_id in enumerate(frames):
+            cell_rows = [bytearray(frame_count * 24) for _ in range(WEAPON_FRAME_HEIGHT)]
+            for frame, sprite_ids in enumerate(frames):
+                # Single sprites are centered in the 24x48 cell, stacked
+                # pairs (the bow) fill it top to bottom.
+                top = (WEAPON_FRAME_HEIGHT - 24 * len(sprite_ids)) // 2
+                for part, sprite_id in enumerate(sprite_ids):
                     sprite = weapon_sprites[sprite_id]
                     if sprite is None:
                         raise ValueError(f"Weapon sprite {sprite_id} is missing")
-                    for x, color in enumerate(sprite[y * 24:(y + 1) * 24]):
-                        row[frame * 24 + x] = translation[color] if color else 0
-                rows.append(row)
+                    for y in range(24):
+                        row = cell_rows[top + part * 24 + y]
+                        for x, color in enumerate(sprite[y * 24:(y + 1) * 24]):
+                            row[frame * 24 + x] = translation[color] if color else 0
+            rows.extend(cell_rows)
 
     path = output_dir / "weapon_shots.png"
     write_indexed_png(path, frame_count * 24, len(rows), rows, palette)
