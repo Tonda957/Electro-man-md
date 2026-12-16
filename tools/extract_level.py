@@ -46,6 +46,40 @@ WEAPON_SHOT_ANIMATIONS = (
     (((36, 37),), ((38, 39),)),                                                # 5: Bow (red wave)
 )
 WEAPON_FRAME_HEIGHT = 48
+# weapons.ggs sprites 0-7: the expanding ring drawn when a shot hits a wall.
+EXPLOSION_SPRITE_IDS = tuple(range(8))
+# Level sprite "action" codes (status byte 1 & 0x1F) that drive an animation
+# of a non-interactive object, mapped to the mode stored in the object record.
+ANIMATION_NONE = 0
+ANIMATION_CYCLE = 1
+ANIMATION_PULSE = 2
+ANIMATION_CYCLE_PLUS = 3
+ANIMATION_FLASH = 4
+ANIMATION_EXIT_INDICATOR = 5
+ANIMATED_ACTIONS = {
+    1: ANIMATION_CYCLE,
+    2: ANIMATION_PULSE,
+    5: ANIMATION_CYCLE_PLUS,
+    14: ANIMATION_FLASH,
+}
+MAX_ANIMATION_FRAMES = 3
+OBJECT_RECORD_SIZE = 20
+# Sprite sheet a record is drawn from (record byte 8).
+SHEET_OBJECTS = 0
+SHEET_BATTERIES = 1
+SHEET_DECORATIONS = 2
+OBJECT_TYPE_TELEPORT_BEACON = 0
+OBJECT_TYPE_BATTERY = 1
+OBJECT_TYPE_TELEPORT = 2
+OBJECT_TYPE_DISK = 5
+OBJECT_TYPE_EXIT = 6
+OBJECT_TYPE_EXIT_INDICATOR = 7
+OBJECT_TYPE_DECORATION = 8
+# Purely visual objects live in the decorations sheet (the teleport beacon
+# stays with the PAL3 objects so that palette keeps its established colors).
+VISUAL_OBJECT_TYPES = (OBJECT_TYPE_EXIT_INDICATOR, OBJECT_TYPE_DECORATION)
+# Initial delay modes 4-7 depend on the game's random generator.
+RANDOM_INITIAL_DELAY = 0xFF
 
 
 def sega_color(color):
@@ -205,6 +239,41 @@ def read_sprite_metadata(path):
     ]
 
 
+def read_sprite_init_modes(path):
+    """Initial-delay mode of each sprite (status byte 1 bits 5-7)."""
+    data = path.read_bytes()
+    status_start = 32 + 16 + 32 + 16
+    status_table = data[status_start:status_start + 512]
+    return [
+        (status_table[index * 8 + 1] & 0xE0) >> 5
+        for index in range(SPRITES_PER_SET)
+    ]
+
+
+def find_animation_frames(metadata, sprite_id):
+    """Sprite ids of the animation containing sprite_id (first..last frame flags)."""
+    first = sprite_id
+    while first > 0 and not metadata[first][0] & 0x01:
+        first -= 1
+    last = sprite_id
+    while last < len(metadata) - 1 and not metadata[last][0] & 0x02:
+        last += 1
+    return tuple(range(first, last + 1))
+
+
+def initial_delay(init_mode, x, y, param):
+    """Deterministic start delay of an animation, as set_initial_delay does."""
+    if init_mode == 0:
+        return (x + y) % (param + 1)
+    if init_mode == 1:
+        return x % (param + 1)
+    if init_mode == 2:
+        return y % (param + 1)
+    if init_mode == 3:
+        return 0
+    return RANDOM_INITIAL_DELAY
+
+
 def find_teleport_target(teleports, screen, x, y):
     for row_offset in range(17):
         target_screen = (screen - row_offset * 16) % SCREEN_COUNT
@@ -227,7 +296,58 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
     metadata = []
     for name in names:
         metadata.extend(read_sprite_metadata(sprites_dir / f"{name}.ggs"))
+    init_modes = []
+    for name in names:
+        init_modes.extend(read_sprite_init_modes(sprites_dir / f"{name}.ggs"))
     weapon_sprites = read_sprite_set(sprites_dir / "weapons.ggs")
+
+    def sprite_exists(sprite_id):
+        return (
+            0 <= sprite_id < len(metadata)
+            and sprite_sets[sprite_id // SPRITES_PER_SET][sprite_id % SPRITES_PER_SET]
+            is not None
+        )
+
+    def animation_of(object_type, sprite_id, x, y):
+        """(mode, frame ids, start frame, off delay, initial delay, delays)."""
+        static = (ANIMATION_NONE, (sprite_id,), 0, 0, 0, (0,))
+        if object_type == OBJECT_TYPE_EXIT_INDICATOR:
+            return (ANIMATION_EXIT_INDICATOR, (sprite_id,), 0, 0, 0, (0,))
+        flags, action, param, _, _ = metadata[sprite_id]
+        mode = ANIMATED_ACTIONS.get(action, ANIMATION_NONE)
+        if mode == ANIMATION_NONE:
+            return static
+        if mode == ANIMATION_FLASH:
+            return (
+                mode, (sprite_id,), 0, 0,
+                initial_delay(init_modes[sprite_id], x, y, param), (param,),
+            )
+        frames = find_animation_frames(metadata, sprite_id)
+        if (
+            not metadata[frames[0]][0] & 0x01
+            or not metadata[frames[-1]][0] & 0x02
+            or len(frames) > MAX_ANIMATION_FRAMES
+            or not all(sprite_exists(frame) for frame in frames)
+        ):
+            # Sprites without a well-formed frame range (e.g. the dark
+            # corner tiles) stay as static background.
+            return static
+        delays = tuple(metadata[frame][2] for frame in frames)
+        if mode == ANIMATION_CYCLE_PLUS:
+            # The hidden phase and the start delay use the preceding sprite.
+            off_delay = metadata[frames[0] - 1][2] if frames[0] > 0 else 0
+            return (
+                mode, frames, 0, off_delay,
+                initial_delay(init_modes[sprite_id], x, y, off_delay), delays,
+            )
+        return (
+            mode, frames, frames.index(sprite_id), 0,
+            initial_delay(init_modes[sprite_id], x, y, param), delays,
+        )
+
+    def is_animated_decoration(sprite_id):
+        mode = animation_of(OBJECT_TYPE_DECORATION, sprite_id, 0, 0)[0]
+        return mode in (ANIMATION_CYCLE, ANIMATION_PULSE, ANIMATION_CYCLE_PLUS)
 
     objects = []
     seen_objects = set()
@@ -251,46 +371,51 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
                 flags, action, param, touch, _ = metadata[sprite_id]
                 if not (flags & 0x80) or (flags == 0x80 and action == 0):
                     continue
+                x = cell % SCREEN_COLUMNS
+                y = cell // SCREEN_COLUMNS
                 if action == 13:
-                    add_object(2, screen_number, cell % SCREEN_COLUMNS,
-                               cell // SCREEN_COLUMNS, sprite_id)
+                    add_object(OBJECT_TYPE_TELEPORT, screen_number, x, y, sprite_id)
                     if param == 1:
-                        last_frame = sprite_id
-                        while last_frame < len(metadata) - 1:
-                            if metadata[last_frame][0] & 0x02:
-                                break
-                            last_frame += 1
-                        extra_sprite = last_frame + 1
+                        extra_sprite = find_animation_frames(metadata, sprite_id)[-1] + 1
                         if extra_sprite >= len(metadata):
                             raise ValueError(
                                 f"Teleport sprite {sprite_id} has no extra frame"
                             )
-                        if cell // SCREEN_COLUMNS == 0:
+                        if y == 0:
                             raise ValueError(
                                 f"Teleport sprite {sprite_id} has no room above"
                             )
                         add_object(
-                            0,
+                            OBJECT_TYPE_TELEPORT_BEACON,
                             screen_number,
-                            cell % SCREEN_COLUMNS,
-                            cell // SCREEN_COLUMNS - 1,
+                            x,
+                            y - 1,
                             extra_sprite,
                         )
                 elif action == 15:
-                    add_object(6, screen_number, cell % SCREEN_COLUMNS,
-                               cell // SCREEN_COLUMNS, sprite_id)
+                    add_object(OBJECT_TYPE_EXIT, screen_number, x, y, sprite_id)
+                    # The next sprite is the indicator shown above the exit
+                    # once all disks are collected.
+                    if y > 0 and sprite_exists(sprite_id + 1):
+                        add_object(
+                            OBJECT_TYPE_EXIT_INDICATOR,
+                            screen_number,
+                            x,
+                            y - 1,
+                            sprite_id + 1,
+                        )
                 elif touch == 1:
-                    add_object(1, screen_number, cell % SCREEN_COLUMNS,
-                               cell // SCREEN_COLUMNS, sprite_id)
+                    add_object(OBJECT_TYPE_BATTERY, screen_number, x, y, sprite_id)
                 elif flags & 0x40 and touch == 5:
-                    add_object(5, screen_number, cell % SCREEN_COLUMNS,
-                               cell // SCREEN_COLUMNS, sprite_id)
+                    add_object(OBJECT_TYPE_DISK, screen_number, x, y, sprite_id)
+                elif is_animated_decoration(sprite_id):
+                    add_object(OBJECT_TYPE_DECORATION, screen_number, x, y, sprite_id)
 
     if not objects:
         raise ValueError(f"No teleports, disks, or exits found in {level_path}")
     if len(objects) > 255:
         raise ValueError(f"Too many interactive objects in {level_path}")
-    disk_count = sum(obj[0] == 5 for obj in objects)
+    disk_count = sum(obj[0] == OBJECT_TYPE_DISK for obj in objects)
     if disk_count != 3:
         raise ValueError(
             f"Expected 3 disks in {level_path}, found {disk_count}"
@@ -299,48 +424,70 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
     if max(room_counts.values()) > 32:
         raise ValueError(f"Too many interactive objects in one room: {level_path}")
 
-    teleports = [obj for obj in objects if obj[0] == 2]
+    teleports = [obj for obj in objects if obj[0] == OBJECT_TYPE_TELEPORT]
     records = []
-    for touch, screen, x, y, sprite_id in objects:
+    for object_type, screen, x, y, sprite_id in objects:
         target = (0xFF, 0xFF, 0xFF)
-        if touch == 2:
+        if object_type == OBJECT_TYPE_TELEPORT:
             target = find_teleport_target(teleports, screen, x, y)
+        animation = animation_of(object_type, sprite_id, x, y)
+        records.append((object_type, screen, x, y, sprite_id, *target, animation))
 
-        records.append((touch, screen, x, y, sprite_id, *target))
+    def record_sheet(record):
+        object_type = record[0]
+        if object_type == OBJECT_TYPE_BATTERY:
+            return SHEET_BATTERIES
+        if object_type in VISUAL_OBJECT_TYPES:
+            return SHEET_DECORATIONS
+        return SHEET_OBJECTS
 
-    battery_ids = sorted({obj[4] for obj in objects if obj[0] == 1})
-    sprite_ids = sorted({obj[4] for obj in objects if obj[0] != 1})
-    histogram = Counter()
-    for sprite_id in sprite_ids + battery_ids:
-        sprite = sprite_sets[sprite_id // SPRITES_PER_SET][sprite_id % SPRITES_PER_SET]
-        if sprite is None:
+    def sheet_ids(sheet):
+        return sorted({
+            frame
+            for record in records if record_sheet(record) == sheet
+            for frame in record[8][1]
+        })
+
+    battery_ids = sheet_ids(SHEET_BATTERIES)
+    sprite_ids = sheet_ids(SHEET_OBJECTS)
+    visual_ids = sheet_ids(SHEET_DECORATIONS)
+    for sprite_id in sprite_ids + battery_ids + visual_ids:
+        if not sprite_exists(sprite_id):
             raise ValueError(f"Interactive object references missing sprite {sprite_id}")
+
+    # PAL3 is chosen from the sprites as placed in the level plus the shots.
+    # Extra animation frames and the explosion are only translated into it,
+    # so adding them does not reshuffle the established colors.
+    histogram = Counter()
+    placed_ids = sorted({
+        record[4] for record in records
+        if record_sheet(record) != SHEET_DECORATIONS
+    })
+    for sprite_id in placed_ids:
+        sprite = sprite_sets[sprite_id // SPRITES_PER_SET][sprite_id % SPRITES_PER_SET]
         histogram.update(color for color in sprite if color)
 
-    for animation in WEAPON_SHOT_ANIMATIONS:
-        for frames in animation:
-            for frame in frames:
-                for sprite_id in frame:
-                    sprite = weapon_sprites[sprite_id]
-                    if sprite is None:
-                        raise ValueError(f"Weapon sprite {sprite_id} is missing")
-                    histogram.update(color for color in sprite if color)
+    weapon_sprite_ids = [
+        sprite_id
+        for animation in WEAPON_SHOT_ANIMATIONS
+        for frames in animation
+        for frame in frames
+        for sprite_id in frame
+    ]
+    for sprite_id in weapon_sprite_ids + list(EXPLOSION_SPRITE_IDS):
+        if weapon_sprites[sprite_id] is None:
+            raise ValueError(f"Weapon sprite {sprite_id} is missing")
+    for sprite_id in weapon_sprite_ids:
+        histogram.update(color for color in weapon_sprites[sprite_id] if color)
 
     colors = make_palette(source_palette, histogram)
     translation = make_translation(source_palette, colors)
     palette = [(0, 0, 0)] + colors
-    object_frames = {
-        sprite_id: frame for frame, sprite_id in enumerate(sprite_ids)
-    }
-    battery_frames = {
-        sprite_id: frame for frame, sprite_id in enumerate(battery_ids)
-    }
-    object_frames.update(battery_frames)
 
-    def object_rows():
+    def sheet_rows(ids, translation):
         for y in range(24):
-            row = bytearray(len(sprite_ids) * 24)
-            for frame, sprite_id in enumerate(sprite_ids):
+            row = bytearray(len(ids) * 24)
+            for frame, sprite_id in enumerate(ids):
                 sprite = sprite_sets[sprite_id // SPRITES_PER_SET][sprite_id % SPRITES_PER_SET]
                 for x in range(24):
                     color = sprite[y * 24 + x]
@@ -350,50 +497,141 @@ def create_level_objects(level_path, sprites_dir, source_palette, output_dir):
     object_path = output_dir / "level1_objects.png"
     palette_path = output_dir / "level1_objects_pal3.png"
     battery_path = output_dir / "level1_batteries.png"
-    data_path = output_dir / "level1_objects.bin"
-    battery_sprites = [
-        sprite_sets[sprite_id // SPRITES_PER_SET][sprite_id % SPRITES_PER_SET]
-        for sprite_id in battery_ids
-    ]
     write_indexed_png(
-        object_path, len(sprite_ids) * 24, 24, object_rows(), palette
+        object_path, len(sprite_ids) * 24, 24, sheet_rows(sprite_ids, translation), palette
     )
     write_indexed_png(palette_path, 16, 1, [range(16)], palette)
     write_indexed_png(
-        battery_path,
-        len(battery_ids) * 24,
-        24,
-        (
-            bytes(translation[color] if color else 0
-                  for sprite in battery_sprites
-                  for color in sprite[y * 24:(y + 1) * 24])
-            for y in range(24)
-        ),
-        palette,
-    )
-    data_path.write_bytes(
-        struct.pack("<H", len(records))
-        + b"".join(
-            struct.pack(
-                "<8B",
-                *record[:4],
-                object_frames[record[4]],
-                *record[5:],
-            )
-            for record in records
-        )
+        battery_path, len(battery_ids) * 24, 24,
+        sheet_rows(battery_ids, translation), palette,
     )
     weapon_paths = create_weapon_assets(
         sprites_dir, translation, palette, output_dir
     )
-    return (
-        object_path,
-        palette_path,
-        battery_path,
-        data_path,
-        object_frames,
-        weapon_paths,
+    return LevelObjects(
+        records=records,
+        record_sheet=record_sheet,
+        sheet_ids={
+            SHEET_OBJECTS: sprite_ids,
+            SHEET_BATTERIES: battery_ids,
+            SHEET_DECORATIONS: visual_ids,
+        },
+        sprite_sets=sprite_sets,
+        palette3=colors,
+        paths=(object_path, palette_path, battery_path, weapon_paths),
     )
+
+
+class LevelObjects:
+    """Interactive and animated objects collected from the level, before the
+    decoration sheet (which depends on the level palettes) is written."""
+
+    def __init__(self, records, record_sheet, sheet_ids, sprite_sets, palette3, paths):
+        self.records = records
+        self.record_sheet = record_sheet
+        self.sheet_ids = sheet_ids
+        self.sprite_sets = sprite_sets
+        self.palette3 = palette3
+        self.paths = paths
+
+    def all_sprite_ids(self):
+        """Every sprite drawn as a sprite instead of as part of the map."""
+        return {sprite_id for ids in self.sheet_ids.values() for sprite_id in ids}
+
+    def sprite(self, sprite_id):
+        return self.sprite_sets[sprite_id // SPRITES_PER_SET][sprite_id % SPRITES_PER_SET]
+
+
+def write_object_assets(level_objects, source_palette, palettes, output_dir):
+    """Write level1_decorations.png and level1_objects.bin.
+
+    palettes maps the hardware palette number (0, 2, 3) to its 15 colors.
+    Each decoration animation is drawn with whichever palette reproduces its
+    frames best, so the former background art keeps its colors."""
+    records = level_objects.records
+    visual_ids = level_objects.sheet_ids[SHEET_DECORATIONS]
+    translations = {
+        number: make_translation(source_palette, colors)
+        for number, colors in palettes.items()
+    }
+    animation_palettes = {}
+    for record in records:
+        frames = record[8][1]
+        if level_objects.record_sheet(record) != SHEET_DECORATIONS or frames in animation_palettes:
+            continue
+        histogram = Counter()
+        for frame in frames:
+            histogram.update(color for color in level_objects.sprite(frame) if color)
+        animation_palettes[frames] = min(
+            palettes,
+            key=lambda number: palette_error(source_palette, histogram, palettes[number]),
+        )
+    sprite_palettes = {}
+    for frames, number in animation_palettes.items():
+        for frame in frames:
+            if sprite_palettes.setdefault(frame, number) != number:
+                raise ValueError(f"Sprite {frame} is shared by animations with different palettes")
+
+    def decoration_rows():
+        for y in range(24):
+            row = bytearray(len(visual_ids) * 24)
+            for index, sprite_id in enumerate(visual_ids):
+                translation = translations[sprite_palettes[sprite_id]]
+                sprite = level_objects.sprite(sprite_id)
+                for x in range(24):
+                    color = sprite[y * 24 + x]
+                    row[index * 24 + x] = translation[color] if color else 0
+            yield row
+
+    decoration_path = output_dir / "level1_decorations.png"
+    png_palette = [(0, 0, 0)] + palettes[3]
+    write_indexed_png(
+        decoration_path, len(visual_ids) * 24, 24, decoration_rows(), png_palette
+    )
+
+    frame_maps = {
+        sheet: {sprite_id: frame for frame, sprite_id in enumerate(ids)}
+        for sheet, ids in level_objects.sheet_ids.items()
+    }
+
+    def pack_record(record):
+        """Object record (OBJECT_RECORD_SIZE bytes, mirrored by src/main.c):
+        0 type, 1 screen, 2 x, 3 y, 4 first sheet frame, 5-7 teleport target
+        (screen, x, y), 8 sheet, 9 palette, 10 animation mode, 11 frame count,
+        12 start frame, 13 hidden-phase delay, 14 initial delay,
+        15-17 per-frame delays, 18-19 reserved."""
+        sheet = level_objects.record_sheet(record)
+        mode, frames, start_frame, off_delay, start_delay, delays = record[8]
+        sheet_frames = [frame_maps[sheet][frame] for frame in frames]
+        if sheet_frames != list(range(sheet_frames[0], sheet_frames[0] + len(frames))):
+            raise ValueError(f"Animation frames {frames} are not contiguous in the sheet")
+        if len(delays) > MAX_ANIMATION_FRAMES:
+            raise ValueError(f"Animation {frames} has too many frames")
+        padded_delays = tuple(delays) + (0,) * (MAX_ANIMATION_FRAMES - len(delays))
+        palette = sprite_palettes[frames[0]] if sheet == SHEET_DECORATIONS else 3
+        return struct.pack(
+            f"<{OBJECT_RECORD_SIZE}B",
+            *record[:4],
+            sheet_frames[0],
+            *record[5:8],
+            sheet,
+            palette,
+            mode,
+            len(frames),
+            start_frame,
+            off_delay,
+            start_delay,
+            *padded_delays,
+            0,
+            0,
+        )
+
+    data_path = output_dir / "level1_objects.bin"
+    data_path.write_bytes(
+        struct.pack("<H", len(records))
+        + b"".join(pack_record(record) for record in records)
+    )
+    return decoration_path, data_path
 
 
 def create_weapon_assets(sprites_dir, translation, palette, output_dir):
@@ -423,7 +661,22 @@ def create_weapon_assets(sprites_dir, translation, palette, output_dir):
 
     path = output_dir / "weapon_shots.png"
     write_indexed_png(path, frame_count * 24, len(rows), rows, palette)
-    return path
+
+    explosion_rows = []
+    for y in range(24):
+        row = bytearray(len(EXPLOSION_SPRITE_IDS) * 24)
+        for frame, sprite_id in enumerate(EXPLOSION_SPRITE_IDS):
+            sprite = weapon_sprites[sprite_id]
+            if sprite is None:
+                raise ValueError(f"Explosion sprite {sprite_id} is missing")
+            for x, color in enumerate(sprite[y * 24:(y + 1) * 24]):
+                row[frame * 24 + x] = translation[color] if color else 0
+        explosion_rows.append(row)
+    explosion_path = output_dir / "weapon_explosion.png"
+    write_indexed_png(
+        explosion_path, len(EXPLOSION_SPRITE_IDS) * 24, 24, explosion_rows, palette
+    )
+    return path, explosion_path
 
 
 def create_hero_assets(sprites_dir, source_palette, output_dir):
@@ -833,14 +1086,11 @@ def convert(level_path, sprites_dir, palette_script, output_dir, data_dir):
     sprites = sprite_sets[0] + sprite_sets[1]
     source_palette = read_palette(palette_script)
     output_dir.mkdir(parents=True, exist_ok=True)
-    (
-        object_path,
-        object_palette_path,
-        battery_path,
-        object_data_path,
-        object_frames,
-        weapon_paths,
-    ) = create_level_objects(level_path, sprites_dir, source_palette, output_dir)
+    level_objects = create_level_objects(
+        level_path, sprites_dir, source_palette, output_dir
+    )
+    object_path, object_palette_path, battery_path, weapon_paths = level_objects.paths
+    object_frames = level_objects.all_sprite_ids()
     intro_paths = create_intro_assets(
         data_dir, sprites_dir, source_palette, output_dir
     )
@@ -1027,6 +1277,12 @@ def convert(level_path, sprites_dir, palette_script, output_dir, data_dir):
     palette2_path = output_dir / "level1_pal2.png"
     write_indexed_png(palette0_path, 16, 1, [range(16)], palette0)
     write_indexed_png(palette2_path, 16, 1, [range(16)], palette2)
+    decoration_path, object_data_path = write_object_assets(
+        level_objects,
+        source_palette,
+        {0: palettes[0], 2: palettes[2], 3: level_objects.palette3},
+        output_dir,
+    )
     hero_path, hero_palette_path = create_hero_assets(
         sprites_dir, source_palette, output_dir
     )
@@ -1048,7 +1304,7 @@ def convert(level_path, sprites_dir, palette_script, output_dir, data_dir):
     print(f"Wrote {collision_path} ({collision_path.stat().st_size} bytes)")
     print(
         f"Wrote {object_path}, {object_palette_path}, {battery_path}, "
-        f"{object_data_path}"
+        f"{decoration_path}, {object_data_path}"
     )
     print(f"Wrote {weapon_paths}")
 

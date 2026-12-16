@@ -7,7 +7,9 @@ MAP Level1Map "gfx/level1_map.png" Level1Tiles NONE
 SPRITE JacekSprite "gfx/jacek.png" 3 6 FAST 0 NONE SPRITE
 SPRITE Level1Objects "gfx/level1_objects.png" 3 3 FAST 0 NONE SPRITE
 SPRITE Level1Batteries "gfx/level1_batteries.png" 3 3 FAST 0 NONE SPRITE
+SPRITE Level1Decorations "gfx/level1_decorations.png" 3 3 FAST 0 NONE SPRITE
 SPRITE WeaponShots "gfx/weapon_shots.png" 3 6 FAST 0 NONE NONE
+SPRITE WeaponExplosion "gfx/weapon_explosion.png" 3 3 FAST 0 NONE SPRITE
 SPRITE HudLedSprites "gfx/hud_leds.png" 1 1 FAST 0 NONE SPRITE
 SPRITE HudDiskSprite "gfx/hud_disk.png" 2 1 FAST 0 NONE SPRITE
 IMAGE ElectroManTitle1 "gfx/title1.png" NONE

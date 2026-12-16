@@ -30,11 +30,36 @@
 #define LEVEL_SCREEN_OFFSET_Y 16
 #define MAX_LEVEL_OBJECTS 255
 #define MAX_SCREEN_OBJECTS 32
-#define OBJECT_RECORD_SIZE 8
+/* Object record (written by tools/extract_level.py): 0 type, 1 screen, 2 x,
+ * 3 y, 4 first sheet frame, 5-7 teleport target (screen, x, y), 8 sheet,
+ * 9 palette, 10 animation mode, 11 frame count, 12 start frame,
+ * 13 hidden-phase delay, 14 initial delay (0xFF = random), 15-17 per-frame
+ * delays. Delays are in original game ticks (20 per second). */
+#define OBJECT_RECORD_SIZE 20
+#define OBJECT_FIELD_FRAME 4
+#define OBJECT_FIELD_SHEET 8
+#define OBJECT_FIELD_PALETTE 9
+#define OBJECT_FIELD_ANIMATION 10
+#define OBJECT_FIELD_FRAME_COUNT 11
+#define OBJECT_FIELD_START_FRAME 12
+#define OBJECT_FIELD_OFF_DELAY 13
+#define OBJECT_FIELD_INITIAL_DELAY 14
+#define OBJECT_FIELD_DELAYS 15
 #define OBJECT_TYPE_TELEPORT 2
 #define OBJECT_TYPE_BATTERY 1
 #define OBJECT_TYPE_DISK 5
 #define OBJECT_TYPE_EXIT 6
+#define OBJECT_TYPE_EXIT_INDICATOR 7
+#define OBJECT_SHEET_OBJECTS 0
+#define OBJECT_SHEET_BATTERIES 1
+#define OBJECT_SHEET_DECORATIONS 2
+#define MAX_ANIMATION_FRAMES 3
+#define RANDOM_INITIAL_DELAY 0xFF
+/* The original game animates at 20 ticks per second: one tick every 3 frames. */
+#define LEVEL_TICK_FRAMES 3
+#define MAX_EXPLOSIONS 8
+#define EXPLOSION_FRAME_COUNT 8
+#define EXPLOSION_SIZE 24
 /* weaponLevel: 0 = no weapon, 1..5 = weapon types (sheet rows 0..4). */
 #define MAX_WEAPON_LEVEL 5
 #define WEAPON_TYPE_COUNT MAX_WEAPON_LEVEL
@@ -79,6 +104,17 @@ enum
     TITLE_SHOW,
     TITLE_SCROLL_OUT,
     TITLE_SCROLL_IN
+};
+
+/* Object animation modes, matching the original EB_ENEM.C shape procedures. */
+enum
+{
+    ANIMATION_NONE,
+    ANIMATION_CYCLE,
+    ANIMATION_PULSE,
+    ANIMATION_CYCLE_PLUS,
+    ANIMATION_FLASH,
+    ANIMATION_EXIT_INDICATOR
 };
 
 static const u8* collisionShapes;
@@ -141,6 +177,19 @@ static u32 guardBefore = 0xDEADBEEF;
 static Sprite* visibleObjectSprites[MAX_SCREEN_OBJECTS];
 static u16 visibleObjectIndices[MAX_SCREEN_OBJECTS];
 static u8 visibleObjectCount;
+/* Animation state of each visible object; frame -1 is the hidden phase of
+ * ANIMATION_CYCLE_PLUS. */
+static s8 visibleObjectFrame[MAX_SCREEN_OBJECTS];
+static u8 visibleObjectDelay[MAX_SCREEN_OBJECTS];
+static s8 visibleObjectDirection[MAX_SCREEN_OBJECTS];
+static bool visibleObjectShown[MAX_SCREEN_OBJECTS];
+static u8 levelTickTimer;
+static u16 levelTick;
+
+static bool explosionActive[MAX_EXPLOSIONS];
+static s16 explosionWorldX[MAX_EXPLOSIONS];
+static s16 explosionWorldY[MAX_EXPLOSIONS];
+static u8 explosionFrame[MAX_EXPLOSIONS];
 
 // CRITICAL: Guard variable to detect array overflow
 static u32 guardAfter = 0xCAFEBABE;
@@ -148,12 +197,14 @@ static u32 guardAfter = 0xCAFEBABE;
 // Sprite pointers - moved to end after all arrays and guard variables
 static Sprite* playerSprite;
 static Sprite* shotSprite;
+static Sprite* explosionSprites[MAX_EXPLOSIONS];
 static Sprite* hudLeftLeds[HUD_LED_COUNT];
 static Sprite* hudRightLeds[HUD_LED_COUNT];
 static Sprite* hudDisks[HUD_DISK_COUNT];
 
 static void showError(const char* message);
 static void endShot(void);
+static void explodeShot(void);
 
 static u16 readLittleEndian16(const u8* data)
 {
@@ -229,6 +280,15 @@ static bool loadLevelObjects(void)
                 || object[5] / 16 >= collisionHeight / LEVEL_SCREEN_ROWS
                 || object[6] >= LEVEL_SCREEN_COLUMNS
                 || object[7] >= LEVEL_SCREEN_ROWS))
+            return FALSE;
+
+        if (object[OBJECT_FIELD_SHEET] > OBJECT_SHEET_DECORATIONS
+            || object[OBJECT_FIELD_PALETTE] > 3
+            || object[OBJECT_FIELD_ANIMATION] > ANIMATION_EXIT_INDICATOR
+            || object[OBJECT_FIELD_FRAME_COUNT] == 0
+            || object[OBJECT_FIELD_FRAME_COUNT] > MAX_ANIMATION_FRAMES
+            || object[OBJECT_FIELD_START_FRAME]
+                >= object[OBJECT_FIELD_FRAME_COUNT])
             return FALSE;
     }
 
@@ -661,6 +721,7 @@ static void startShot(u32 cameraX, u32 cameraY)
             shotHitboxWidth[shotWeaponIndex],
             shotHitboxHeight[shotWeaponIndex]))
     {
+        explodeShot();
         endShot();
         return;
     }
@@ -714,6 +775,95 @@ static void endShot(void)
     SPR_setVisibility(shotSprite, HIDDEN);
 }
 
+static void spawnExplosion(s16 worldX, s16 worldY)
+{
+    u8 slot = 0;
+    u8 index;
+
+    /* Reuse the most advanced explosion when every slot is busy. */
+    for (index = 0; index < MAX_EXPLOSIONS; index++)
+    {
+        if (!explosionActive[index])
+        {
+            slot = index;
+            break;
+        }
+        if (explosionFrame[index] > explosionFrame[slot])
+            slot = index;
+    }
+
+    if (explosionSprites[slot] == NULL)
+        return;
+
+    explosionActive[slot] = TRUE;
+    explosionWorldX[slot] = worldX;
+    explosionWorldY[slot] = worldY;
+    explosionFrame[slot] = 0;
+    SPR_setFrame(explosionSprites[slot], 0);
+}
+
+/* Visual-only wall hit, as xplode()/bow_end_proc in the original: the bow
+ * bursts into three rings along its height, other shots into one. */
+static void explodeShot(void)
+{
+    const s16 direction = shotVelocityX > 0 ? 1 : -1;
+
+    if (shotWeaponIndex == MAX_WEAPON_LEVEL - 1)
+    {
+        spawnExplosion(shotWorldX - direction, shotWorldY);
+        spawnExplosion(shotWorldX + direction * 8, shotWorldY + 12);
+        spawnExplosion(shotWorldX + direction, shotWorldY + 24);
+    }
+    else
+    {
+        /* Single shots sit in the middle of the 24x48 sheet cell. */
+        spawnExplosion(
+            shotWorldX,
+            shotWorldY + (SHOT_SPRITE_HEIGHT - EXPLOSION_SIZE) / 2);
+    }
+}
+
+static void updateExplosions(u32 cameraX, u32 cameraY, bool tick)
+{
+    u8 index;
+
+    for (index = 0; index < MAX_EXPLOSIONS; index++)
+    {
+        Sprite* sprite = explosionSprites[index];
+        s16 screenX;
+        s16 screenY;
+
+        if (sprite == NULL)
+            continue;
+
+        if (explosionActive[index] && tick)
+        {
+            explosionFrame[index]++;
+            if (explosionFrame[index] >= EXPLOSION_FRAME_COUNT)
+                explosionActive[index] = FALSE;
+            else
+                SPR_setFrame(sprite, explosionFrame[index]);
+        }
+
+        screenX = explosionWorldX[index] - (s16)cameraX;
+        screenY = explosionWorldY[index] - (s16)cameraY;
+        /* Explosions left behind in another room are dropped. */
+        if (explosionActive[index]
+            && (screenX + EXPLOSION_SIZE <= 0 || screenX >= LEVEL_SCREEN_WIDTH
+                || screenY + EXPLOSION_SIZE <= 0
+                || screenY >= LEVEL_SCREEN_HEIGHT))
+            explosionActive[index] = FALSE;
+
+        if (explosionActive[index])
+        {
+            SPR_setPosition(sprite, screenX, screenY);
+            SPR_setVisibility(sprite, VISIBLE);
+        }
+        else
+            SPR_setVisibility(sprite, HIDDEN);
+    }
+}
+
 static void updateShot(u32 cameraX, u32 cameraY)
 {
     const s16 screenLeft = (s16)cameraX;
@@ -759,12 +909,17 @@ static void updateShot(u32 cameraX, u32 cameraY)
     shotWorldX += shotVelocityX;
     shotScreenX = shotWorldX - screenLeft;
     shotScreenY = shotWorldY - (s16)cameraY;
+    /* Leaving the room just removes the shot, like the original OBJ_OUT path. */
     if (shotScreenX + SHOT_SPRITE_WIDTH <= 0
         || shotScreenX >= LEVEL_SCREEN_WIDTH
         || shotScreenY < 0
         || shotWorldX + SHOT_SPRITE_WIDTH > screenLeft + LEVEL_SCREEN_WIDTH
-        || shotScreenY + SHOT_SPRITE_HEIGHT > LEVEL_SCREEN_HEIGHT
-        || rectangleHitsSolid(
+        || shotScreenY + SHOT_SPRITE_HEIGHT > LEVEL_SCREEN_HEIGHT)
+    {
+        endShot();
+        return;
+    }
+    if (rectangleHitsSolid(
             shotWorldX + shotHitboxLeft[shotWeaponIndex][direction],
             shotWorldY + shotHitboxTop[shotWeaponIndex],
             0,
@@ -772,6 +927,7 @@ static void updateShot(u32 cameraX, u32 cameraY)
             shotHitboxWidth[shotWeaponIndex],
             shotHitboxHeight[shotWeaponIndex]))
     {
+        explodeShot();
         endShot();
         return;
     }
@@ -1150,10 +1306,184 @@ static void releaseVisibleObjects(void)
     visibleObjectCount = 0;
 }
 
+static const SpriteDefinition* getObjectSheet(const u8* object)
+{
+    switch (object[OBJECT_FIELD_SHEET])
+    {
+        case OBJECT_SHEET_BATTERIES:
+            return &Level1Batteries;
+        case OBJECT_SHEET_DECORATIONS:
+            return &Level1Decorations;
+        default:
+            return &Level1Objects;
+    }
+}
+
+static bool exitIndicatorShown(void)
+{
+    return collectedDiskCount >= HUD_DISK_COUNT && (levelTick & 0x04);
+}
+
+static void showVisibleObject(u8 index, const u8* object)
+{
+    Sprite* sprite = visibleObjectSprites[index];
+    s8 frame = visibleObjectFrame[index];
+
+    if (sprite == NULL)
+        return;
+
+    if (frame < 0)
+        frame = 0;
+    SPR_setFrame(sprite, object[OBJECT_FIELD_FRAME] + frame);
+    SPR_setVisibility(
+        sprite, visibleObjectShown[index] ? VISIBLE : HIDDEN);
+}
+
+/* Mirrors the *_init procedures: cycling objects start on their placed
+ * frame, "plus" cycles and flashing objects start hidden. */
+static void initObjectAnimation(u8 index, const u8* object)
+{
+    const u8 mode = object[OBJECT_FIELD_ANIMATION];
+    const u8 startFrame = object[OBJECT_FIELD_START_FRAME];
+    u8 delay = object[OBJECT_FIELD_INITIAL_DELAY];
+
+    if (delay == RANDOM_INITIAL_DELAY)
+    {
+        const u8 period = (mode == ANIMATION_CYCLE_PLUS)
+            ? object[OBJECT_FIELD_OFF_DELAY]
+            : object[OBJECT_FIELD_DELAYS + startFrame];
+        delay = random() % ((u16)period + 1);
+    }
+
+    visibleObjectFrame[index] = startFrame;
+    visibleObjectDelay[index] = delay;
+    visibleObjectDirection[index] = 1;
+    visibleObjectShown[index] = TRUE;
+    switch (mode)
+    {
+        case ANIMATION_CYCLE_PLUS:
+            visibleObjectFrame[index] = -1;
+            visibleObjectShown[index] = FALSE;
+            break;
+        case ANIMATION_FLASH:
+            visibleObjectShown[index] = FALSE;
+            break;
+        case ANIMATION_EXIT_INDICATOR:
+            visibleObjectShown[index] = exitIndicatorShown();
+            break;
+        default:
+            break;
+    }
+    showVisibleObject(index, object);
+}
+
+/* One 20 Hz step of every visible object's animation (EB_ENEM.C shape procs). */
+static void tickObjectAnimations(void)
+{
+    u8 index;
+
+    for (index = 0; index < visibleObjectCount && index < MAX_SCREEN_OBJECTS;
+         index++)
+    {
+        const u8* object;
+        const u8* delays;
+        u8 frameCount;
+        s8 frame;
+
+        if (visibleObjectSprites[index] == NULL)
+            continue;
+        object = getLevelObject(visibleObjectIndices[index]);
+        if (object == NULL)
+            continue;
+
+        delays = object + OBJECT_FIELD_DELAYS;
+        frameCount = object[OBJECT_FIELD_FRAME_COUNT];
+        frame = visibleObjectFrame[index];
+        switch (object[OBJECT_FIELD_ANIMATION])
+        {
+            case ANIMATION_CYCLE:
+                if (visibleObjectDelay[index] > 0)
+                    visibleObjectDelay[index]--;
+                else
+                {
+                    frame = (frame + 1) % frameCount;
+                    visibleObjectDelay[index] = delays[(u8)frame];
+                }
+                break;
+
+            case ANIMATION_PULSE:
+                if (visibleObjectDelay[index] > 0)
+                    visibleObjectDelay[index]--;
+                else
+                {
+                    frame += visibleObjectDirection[index];
+                    if (frame < 0)
+                    {
+                        frame = 0;
+                        visibleObjectDirection[index] = 1;
+                    }
+                    else if (frame >= frameCount)
+                    {
+                        frame = frameCount - 1;
+                        visibleObjectDirection[index] = -1;
+                    }
+                    visibleObjectDelay[index] = delays[(u8)frame];
+                }
+                break;
+
+            case ANIMATION_CYCLE_PLUS:
+                if (visibleObjectDelay[index] > 0)
+                {
+                    visibleObjectDelay[index]--;
+                    break;
+                }
+                visibleObjectShown[index] = TRUE;
+                frame++;
+                if (frame >= frameCount)
+                {
+                    frame = -1;
+                    visibleObjectShown[index] = FALSE;
+                    visibleObjectDelay[index] = object[OBJECT_FIELD_OFF_DELAY];
+                }
+                else
+                    visibleObjectDelay[index] = delays[(u8)frame];
+                break;
+
+            case ANIMATION_FLASH:
+                if (visibleObjectDelay[index] > 0)
+                    visibleObjectDelay[index]--;
+                else
+                {
+                    visibleObjectShown[index] = !visibleObjectShown[index];
+                    visibleObjectDelay[index] = delays[0];
+                }
+                break;
+
+            case ANIMATION_EXIT_INDICATOR:
+                visibleObjectShown[index] = exitIndicatorShown();
+                break;
+
+            default:
+                continue;
+        }
+        visibleObjectFrame[index] = frame;
+        showVisibleObject(index, object);
+    }
+}
+
+/* TRUE on the frames where the 20 Hz game tick advances. */
+static bool advanceLevelTick(void)
+{
+    levelTickTimer++;
+    if (levelTickTimer < LEVEL_TICK_FRAMES)
+        return FALSE;
+    levelTickTimer = 0;
+    levelTick++;
+    return TRUE;
+}
+
 static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
 {
-    const u16 objectAttributes =
-        TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0);
     u16 objectIndex;
 
     // CRITICAL: Check guards before array operations
@@ -1209,8 +1539,7 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
             break;
         }
 
-        definition = (getObjectType(object) == OBJECT_TYPE_BATTERY)
-            ? &Level1Batteries : &Level1Objects;
+        definition = getObjectSheet(object);
         if (definition == NULL)
         {
             showError("OBJECT DEFINITION ERROR");
@@ -1219,7 +1548,7 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
         sprite = SPR_addSprite(definition,
             getObjectWorldX(object) - cameraX,
             getObjectWorldY(object) - cameraY,
-            objectAttributes);
+            TILE_ATTR_FULL(object[OBJECT_FIELD_PALETTE], TRUE, FALSE, FALSE, 0));
         if (sprite == NULL)
             showError("OBJECT SPRITE ERROR");
         // CRITICAL: Check for odd address immediately after creation
@@ -1237,10 +1566,11 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
                 showError("OBJECT ANIMATION ERROR");
             objectAnimation = definition->animations[0];
             if (objectAnimation == NULL
-                || object[4] >= objectAnimation->numFrame)
+                || object[OBJECT_FIELD_FRAME] + object[OBJECT_FIELD_FRAME_COUNT]
+                    > objectAnimation->numFrame)
                 showError("OBJECT ANIMATION ERROR");
             SPR_setAnim(sprite, 0);
-            SPR_setFrame(sprite, object[4]);
+            SPR_setFrame(sprite, object[OBJECT_FIELD_FRAME]);
         }
         
         // HARDENED: Triple-check bounds before writing to arrays
@@ -1256,6 +1586,7 @@ static void updateVisibleObjects(u16 screenNumber, u32 cameraX, u32 cameraY)
         {
             visibleObjectSprites[visibleObjectCount] = sprite;
             visibleObjectIndices[visibleObjectCount] = objectIndex;
+            initObjectAnimation(visibleObjectCount, object);
             visibleObjectCount++;
         }
         else
@@ -1668,6 +1999,21 @@ int main(bool hardReset)
         showError("SPRITE MEMORY ERROR");
     if (shotSprite != NULL)
         SPR_setVisibility(shotSprite, HIDDEN);
+    {
+        u8 explosionIndex;
+        for (explosionIndex = 0; explosionIndex < MAX_EXPLOSIONS; explosionIndex++)
+        {
+            explosionSprites[explosionIndex] = SPR_addSprite(
+                &WeaponExplosion,
+                0,
+                0,
+                TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0));
+            if (explosionSprites[explosionIndex] == NULL)
+                showError("EXPLOSION SPRITE ERROR");
+            SPR_setVisibility(explosionSprites[explosionIndex], HIDDEN);
+            explosionActive[explosionIndex] = FALSE;
+        }
+    }
     
     // CRITICAL: Initialize visibleObjectSprites array to prevent ADDRESS ERROR on first release
     {
@@ -1777,6 +2123,14 @@ int main(bool hardReset)
         // CRITICAL: Check visible object count is valid
         if (visibleObjectCount > MAX_SCREEN_OBJECTS)
             showError("VISIBLE OBJECT COUNT OVERFLOW IN LOOP");
+
+        {
+            const bool tick = advanceLevelTick();
+
+            if (tick)
+                tickObjectAnimations();
+            updateExplosions(cameraX, cameraY, tick);
+        }
 
         if (cameraX != previousCameraX || cameraY != previousCameraY)
         {
