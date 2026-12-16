@@ -1718,7 +1718,7 @@ int main(bool hardReset)
         {
             updatePlayer(horizontalInput, jumpPressed);
             interactWithLevel(getPlayerScreen(), downHeld);
-            if ((joy & BUTTON_B) && !shotActive && shotCooldown == 0)
+            if ((joy & BUTTON_B) && !shotActive && shotCooldown == 0 && weaponLevel > 0)
             {
                 // CRITICAL: Triple-layer guard against shotSprite corruption
                 // 1. Check guard variables for array overflow
