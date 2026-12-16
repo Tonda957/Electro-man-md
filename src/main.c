@@ -32,6 +32,12 @@
 #define OBJECT_TYPE_DISK 5
 #define OBJECT_TYPE_EXIT 6
 #define MAX_WEAPON_LEVEL 3
+#define HUD_LED_COUNT 7
+#define HUD_DISK_COUNT 3
+#define HUD_X_LEFT 8
+#define HUD_X_DISKS 72
+#define HUD_X_RIGHT 256
+#define HUD_Y 176
 #define TELEPORT_DURATION 42
 #define TELEPORT_HALF_DURATION (TELEPORT_DURATION / 2)
 #define TELEPORT_FRAME_DURATION 4
@@ -80,6 +86,9 @@ static u16 levelObjectCount;
 static bool collectedObjects[MAX_LEVEL_OBJECTS];
 static u8 collectedDiskCount;
 static u8 weaponLevel;
+static u8 weaponHeat;
+static u8 weaponHeatCooldown;
+static u8 hudFrameCounter;
 static bool levelComplete;
 
 static s16 playerX = 176;
@@ -127,6 +136,9 @@ static u32 guardAfter = 0xCAFEBABE;
 // Sprite pointers - moved to end after all arrays and guard variables
 static Sprite* playerSprite;
 static Sprite* shotSprite;
+static Sprite* hudLeftLeds[HUD_LED_COUNT];
+static Sprite* hudRightLeds[HUD_LED_COUNT];
+static Sprite* hudDisks[HUD_DISK_COUNT];
 
 static void showError(const char* message);
 static void endShot(void);
@@ -580,6 +592,7 @@ static void updateShotSprite(u32 cameraX, u32 cameraY)
 static void startShot(u32 cameraX, u32 cameraY)
 {
     const u8 direction = facingRight ? 0 : 1;
+    static const u8 heatIncrease[MAX_WEAPON_LEVEL + 1] = {1, 2, 1, 4};
 
     // CRITICAL: Check for corrupted pointer (odd address) at the very start
     if ((u32)shotSprite & 1)
@@ -619,6 +632,11 @@ static void startShot(u32 cameraX, u32 cameraY)
     shotAnimationTimer = 0;
     shotCooldown = 8;
     shootingTimer = 8;
+    if (weaponHeat + heatIncrease[weaponLevel] > 5)
+        weaponHeat = 5;
+    else
+        weaponHeat += heatIncrease[weaponLevel];
+    weaponHeatCooldown = 4;
     if (rectangleHitsSolid(
             shotWorldX + shotHitboxLeft[shotWeaponLevel][direction],
             shotWorldY + shotHitboxTop[shotWeaponLevel],
@@ -1340,40 +1358,112 @@ static u16 getPlayerScreen(void)
     return screenRow * 16 + screenColumn;
 }
 
+static const u8 hudHeatMapping[7][6] = {
+    {2, 3, 3, 3, 3, 3},
+    {0, 3, 3, 3, 3, 3},
+    {0, 0, 3, 3, 3, 3},
+    {0, 0, 1, 3, 3, 3},
+    {0, 0, 1, 2, 3, 3},
+    {0, 0, 1, 2, 2, 3},
+    {0, 0, 1, 2, 2, 2}
+};
+
+static const u8 hudWeaponMapping[7][6] = {
+    {2, 3, 3, 3, 3, 3},
+    {2, 1, 3, 3, 3, 3},
+    {2, 1, 0, 3, 3, 3},
+    {2, 1, 0, 0, 3, 3},
+    {2, 1, 0, 0, 0, 3},
+    {2, 1, 0, 0, 0, 0},
+    {2, 1, 0, 0, 0, 0}
+};
+
+static void drawHudBar(Sprite** leds, const u8 mapping[7][6],
+                       u8 value, s16 x)
+{
+    u8 led;
+
+    if (value >= 7)
+        value = 6;
+
+    for (led = 0; led < HUD_LED_COUNT; led++)
+    {
+        if (leds[led] == NULL)
+            showError("HUD SPRITE ERROR");
+        else
+        {
+            SPR_setFrame(leds[led],
+                led < 6 ? mapping[value][led] : 4);
+            SPR_setPosition(leds[led], x + led * 8, HUD_Y);
+        }
+    }
+}
+
 static void updateHud(void)
 {
-    u8 i;
-    char barText[5] = {0};
-    
-    /* Blue weapon level bar (LEFT side) */
-    /* weaponLevel: 0,1,2,3 -> display 1,2,3,4 segments */
-    u8 weaponSegments = weaponLevel + 1;
-    
-    /* Build blue bar string with # symbols */
-    for (i = 0; i < weaponSegments && i < 4; i++)
+    u8 disk;
+    bool showDisks = collectedDiskCount < HUD_DISK_COUNT
+        || (hudFrameCounter & 0x04);
+
+    drawHudBar(hudLeftLeds, hudHeatMapping, weaponHeat, HUD_X_LEFT);
+    drawHudBar(hudRightLeds, hudWeaponMapping, weaponLevel, HUD_X_RIGHT);
+    for (disk = 0; disk < HUD_DISK_COUNT; disk++)
     {
-        barText[i] = '#';
+        if (hudDisks[disk] == NULL)
+            showError("HUD SPRITE ERROR");
+        else
+        {
+            SPR_setPosition(hudDisks[disk], HUD_X_DISKS + disk * 11, HUD_Y);
+            SPR_setVisibility(
+                hudDisks[disk],
+                disk < collectedDiskCount && showDisks ? VISIBLE : HIDDEN);
+        }
     }
-    barText[i] = '\0';
-    
-    /* Set blue color and draw weapon bar at left (x=1, y=27) */
-    PAL_setColor(PAL0 * 16 + 15, RGB24_TO_VDPCOLOR(0x0066FF));
-    VDP_drawText(barText, 1, 27);
-    
-    /* Red disk count bar (RIGHT side) */
-    /* collectedDiskCount: 0,1,2,3 */
-    char diskBarText[4] = {0};
-    
-    /* Build red bar string with # symbols */
-    for (i = 0; i < collectedDiskCount && i < 3; i++)
+    hudFrameCounter++;
+}
+
+static void updateWeaponHeat(void)
+{
+    if (weaponLevel > 0 && weaponHeat == 0)
+        weaponHeat = 1;
+
+    if (weaponHeat > 1)
     {
-        diskBarText[i] = '#';
+        if (weaponHeatCooldown > 0)
+            weaponHeatCooldown--;
+        else
+        {
+            weaponHeat--;
+            weaponHeatCooldown = 4;
+        }
     }
-    diskBarText[i] = '\0';
-    
-    /* Set red color and draw disk bar at right (x=36, y=27) */
-    PAL_setColor(PAL0 * 16 + 15, RGB24_TO_VDPCOLOR(0xFF0000));
-    VDP_drawText(diskBarText, 36, 27);
+}
+
+static void createHudSprites(void)
+{
+    const u16 attributes =
+        TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0);
+    u8 led;
+    u8 disk;
+
+    for (led = 0; led < HUD_LED_COUNT; led++)
+    {
+        hudLeftLeds[led] = SPR_addSprite(
+            &HudLedSprites, HUD_X_LEFT + led * 8, HUD_Y, attributes);
+        hudRightLeds[led] = SPR_addSprite(
+            &HudLedSprites, HUD_X_RIGHT + led * 8, HUD_Y, attributes);
+        if (hudLeftLeds[led] == NULL || hudRightLeds[led] == NULL)
+            showError("HUD SPRITE MEMORY ERROR");
+    }
+    for (disk = 0; disk < HUD_DISK_COUNT; disk++)
+    {
+        hudDisks[disk] = SPR_addSprite(
+            &HudDiskSprite, HUD_X_DISKS + disk * 11, HUD_Y, attributes);
+        if (hudDisks[disk] == NULL)
+            showError("HUD SPRITE ERROR");
+        else
+            SPR_setVisibility(hudDisks[disk], HIDDEN);
+    }
 }
 
 static void interactWithLevel(u16 screenNumber, bool downHeld)
@@ -1579,6 +1669,7 @@ int main(bool hardReset)
     if (visibleObjectCount > MAX_SCREEN_OBJECTS)
     showError("VISIBLE OBJECT COUNT OVERFLOW AFTER INIT");
     
+    createHudSprites();
     updateHud();
 
     // Start with teleport animation effect on level initialization
@@ -1683,6 +1774,8 @@ int main(bool hardReset)
         PAL_setPalette(PAL2, Level1Palette2.data, CPU);
         PAL_setPalette(PAL3, Level1ObjectsPalette.data, CPU);
         
+        updateWeaponHeat();
+        updateHud();
         SPR_update();
         
         // HARDENED: Verify shot sprite is still valid after SPR_update
