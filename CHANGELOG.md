@@ -1,4 +1,43 @@
 
+## [2026-12-16] - ORIGINAL HUD RESTORATION
+
+### 🎮 Restored
+- **Original LED indicator HUD from oригинальной игры**
+  - Restored HudLedSprites and HudDiskSprite sprite resources
+  - Implemented LED bar display with 7-state visual mappings
+  - Left LED shows weapon heat/temperature (0-6)
+  - Right LED shows weapon level (0-3 → 0-6 on display)
+  - Center area shows collected disks (0-3) with blinking at 3/3
+
+### ⚙️ Weapon Heat System
+- Added `weaponHeat` and `weaponHeatCooldown` variables for heat management
+- Implemented heat increase on each shot based on weapon level
+- Heat decreases over time with configurable cooldown (4 frames)
+- Heat mapping uses original game's LED frame patterns
+
+### 📝 Code Changes
+- Added HUD sprite creation function `createHudSprites()`
+- Added LED bar drawing function `drawHudBar()` with frame mapping
+- Added weapon heat update function `updateWeaponHeat()`
+- Integrated HUD updates into main game loop before sprite update
+- Added HUD heat mappings arrays (7 states × 6 LEDs)
+
+### 🔧 Technical Details
+- Files modified: `src/main.c`, `res/resources.res`, `res/resources.h`
+- Files created: `res/gfx/hud_leds.png`, `res/gfx/hud_disk.png`
+- Heat increase per shot: level 0→1, level 1→2, level 2→1, level 3→4
+- Maximum heat value: 5 (displayed as 6 on LED)
+- Lines added: 149 (including mappings and functions)
+- Build: Successful (electroman.md 384KB, rom.bin 384KB)
+
+### 📊 HUD Features
+- **Heat System**: Shows player's thermal status (can't overheat but affects performance)
+- **Weapon Level**: Visual indicator of current weapon power (1-4 bars)
+- **Disk Counter**: Blinking display when all 3 disks are collected
+- **LED Design**: Authentic retro LED style from original game
+
+---
+
 ## [2026-12-15] - PLAYER SPAWN POSITION FIX
 
 ### 🎮 Fixed
