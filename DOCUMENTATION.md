@@ -68,7 +68,7 @@ static const u8 heatIncrease[] = {0, 1, 1, 2, 3, 5};
 shotWeaponIndex = weaponLevel - 1          // sheet row pair 0..4
 animationRow = shotWeaponIndex * 2 + direction
 // 10 animation rows: 5 weapon types × 2 directions (right, left)
-// frames per row: {8, 4, 3, 2, 1}; the shot sprite uses PAL3 (objects palette)
+// frames per row: {8, 2, 4, 3, 1}; the shot sprite uses PAL3 (objects palette)
 ```
 
 **weapon_shots.png row order** (24×48 cells, verified against the original `weapons.ggs`):
@@ -76,9 +76,9 @@ animationRow = shotWeaponIndex * 2 + direction
 | Rows | Level | Look | Frames | Notes |
 |------|-------|------|--------|-------|
 | 0–1 | 1 Impulse | white→blue bolt | 8 | short range: vanishes after one cycle |
-| 2–3 | 2 Pulse | red/yellow fireballs | 4 | |
-| 4–5 | 3 Beam | green capsules | 3 | |
-| 6–7 | 4 Burst | pink dash | 2 | |
+| 2–3 | 2 Burst | pink rectangular bar | 2 | |
+| 4–5 | 3 Pulse | red/yellow fireballs | 4 | |
+| 6–7 | 4 Beam | green capsules | 3 | |
 | 8–9 | 5 Bow | red wave, 24×48 | 1 | top + bottom sprite stacked, no animation |
 
 ## Gameplay Summary
@@ -88,9 +88,9 @@ animationRow = shotWeaponIndex * 2 + direction
 Collect Battery → Weapon Upgrade
       0 batteries → Level 0: no weapon
       1 battery   → Level 1: Impulse, blue bolt (Heat +1)
-      2 batteries → Level 2: Pulse, fireballs (Heat +1)
-      3 batteries → Level 3: Beam, green (Heat +2)
-      4 batteries → Level 4: Burst, pink (Heat +3)
+      2 batteries → Level 2: Burst, pink bar (Heat +1)
+      3 batteries → Level 3: Pulse, fireballs (Heat +2)
+      4 batteries → Level 4: Beam, green (Heat +3)
       5 batteries → Level 5: Bow, red wave (Heat +5) ⭐
 ```
 

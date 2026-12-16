@@ -34,8 +34,8 @@ when Jacek crosses a room boundary; map scrolling is only submitted when that
 room changes. Visible interactive objects use the original level's assigned
 sprite frames and remain static.
 Collecting batteries raises the weapon one tier at a time through its five
-shot tiers in order (1 Impulse blue bolt → 2 Pulse fireballs → 3 Beam green →
-4 Burst pink → 5 Bow red wave). The Impulse is short ranged and fades after one
+shot tiers in order (1 Impulse blue bolt → 2 Burst pink bar → 3 Pulse fireballs →
+4 Beam green → 5 Bow red wave). The Impulse is short ranged and fades after one
 animation cycle; the Bow is a static 24×48 shape built from the original top and
 bottom sprites. The HUD displays weapon level and heat using 6-segment bars. Weapon heat increases with each shot and prevents
 firing when overheated.

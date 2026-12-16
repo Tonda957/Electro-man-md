@@ -113,13 +113,13 @@ static u8 runAnimationTimer;
 static u8 shootingTimer;
 
 /* Hitboxes inside the 24x48 sheet cell, indexed by weaponLevel - 1
- * (1 Impulse, 2 Pulse, 3 Beam, 4 Burst, 5 Bow). */
+ * (1 Impulse blue bolt, 2 Burst pink bar, 3 Pulse fireballs, 4 Beam green, 5 Bow). */
 static const u8 shotHitboxLeft[WEAPON_TYPE_COUNT][2] = {
-    {5, 5}, {1, 6}, {1, 8}, {1, 11}, {1, 8}
+    {5, 5}, {1, 11}, {1, 6}, {1, 8}, {1, 8}
 };
-static const u8 shotHitboxTop[WEAPON_TYPE_COUNT] = {23, 20, 21, 22, 6};
-static const u8 shotHitboxWidth[WEAPON_TYPE_COUNT] = {14, 17, 15, 12, 15};
-static const u8 shotHitboxHeight[WEAPON_TYPE_COUNT] = {2, 8, 5, 3, 36};
+static const u8 shotHitboxTop[WEAPON_TYPE_COUNT] = {23, 22, 20, 21, 6};
+static const u8 shotHitboxWidth[WEAPON_TYPE_COUNT] = {14, 12, 17, 15, 15};
+static const u8 shotHitboxHeight[WEAPON_TYPE_COUNT] = {2, 3, 8, 5, 36};
 static bool shotActive;
 static s16 shotWorldX;
 static s16 shotWorldY;
@@ -130,7 +130,7 @@ static u8 shotWeaponIndex;
 static u8 shotAnimationFrame;
 static u8 shotAnimationTimer;
 /* Frames per sheet row; the bow is a single static top+bottom frame. */
-static const u8 shotAnimationFrameCounts[WEAPON_TYPE_COUNT] = {8, 4, 3, 2, 1};
+static const u8 shotAnimationFrameCounts[WEAPON_TYPE_COUNT] = {8, 2, 4, 3, 1};
 static u16 visibleScreen = 0xFFFF;
 
 // CRITICAL: Guard variables to detect buffer overflow

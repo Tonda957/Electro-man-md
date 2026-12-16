@@ -40,9 +40,9 @@ HERO_ANIMATIONS = (
 # drawn by the original game as a top + bottom sprite pair and never animates.
 WEAPON_SHOT_ANIMATIONS = (
     (tuple((s,) for s in range(8, 16)), tuple((s,) for s in range(8, 16))),    # 1: Impulse (blue bolt)
-    (tuple((s,) for s in range(16, 20)), tuple((s,) for s in range(20, 24))),  # 2: Pulse (fireballs)
-    (tuple((s,) for s in range(24, 27)), tuple((s,) for s in range(28, 31))),  # 3: Beam (green)
-    (((32,), (33,)), ((34,), (35,))),                                          # 4: Burst (pink)
+    (((32,), (33,)), ((34,), (35,))),                                          # 2: Burst (pink bar)
+    (tuple((s,) for s in range(16, 20)), tuple((s,) for s in range(20, 24))),  # 3: Pulse (fireballs)
+    (tuple((s,) for s in range(24, 27)), tuple((s,) for s in range(28, 31))),  # 4: Beam (green)
     (((36, 37),), ((38, 39),)),                                                # 5: Bow (red wave)
 )
 WEAPON_FRAME_HEIGHT = 48
