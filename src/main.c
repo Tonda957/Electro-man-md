@@ -105,12 +105,12 @@ static u8 animationFrame;
 static u8 runAnimationTimer;
 static u8 shootingTimer;
 
-static const u8 shotHitboxLeft[4][2] = {
-    {5, 5}, {1, 6}, {1, 8}, {1, 11}
+static const u8 shotHitboxLeft[5][2] = {
+    {5, 5}, {1, 6}, {1, 8}, {1, 11}, {2, 10}
 };
-static const u8 shotHitboxTop[4] = {11, 8, 9, 10};
-static const u8 shotHitboxWidth[4] = {14, 17, 15, 12};
-static const u8 shotHitboxHeight[4] = {2, 8, 5, 3};
+static const u8 shotHitboxTop[5] = {11, 8, 9, 10, 6};
+static const u8 shotHitboxWidth[5] = {14, 17, 15, 12, 20};
+static const u8 shotHitboxHeight[5] = {2, 8, 5, 3, 12};
 static bool shotActive;
 static s16 shotWorldX;
 static s16 shotWorldY;
@@ -119,7 +119,7 @@ static u8 shotCooldown;
 static u8 shotWeaponLevel;
 static u8 shotAnimationFrame;
 static u8 shotAnimationTimer;
-static const u8 shotAnimationFrameCounts[4] = {8, 4, 3, 2};
+static const u8 shotAnimationFrameCounts[5] = {8, 4, 3, 2, 6};
 static u16 visibleScreen = 0xFFFF;
 
 // CRITICAL: Guard variables to detect buffer overflow
@@ -1638,7 +1638,7 @@ int main(bool hardReset)
             shotDefinition,
             0,
             0,
-            TILE_ATTR_FULL(PAL3, TRUE, FALSE, FALSE, 0));
+            TILE_ATTR_FULL(PAL1, TRUE, FALSE, FALSE, 0));
     if ((u32)shotSprite & 1)
         showError("BAD SPRITE FROM ADD");
     if (playerSprite == NULL || shotSprite == NULL)

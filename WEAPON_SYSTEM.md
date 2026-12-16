@@ -6,13 +6,13 @@ The Electro Man weapon system features **5 progressive tiers** with increasingly
 
 ## Weapon Tiers
 
-| Level | Name  | Heat Cost | Description |
-|-------|-------|-----------|-------------|
-| 0     | Impulse | 1 | Weak, fast shots. Minimum cooldown. |
-| 1     | Pulse   | 1 | Standard shots with moderate spread. |
-| 2     | Beam    | 2 | Focused energy beam. |
-| 3     | Burst   | 3 | Rapid burst of energy. |
-| 4     | Wave    | 5 | Ultimate weapon - generates massive energy wave. |
+| Level | Name  | Heat Cost | Description | Hitbox Size |
+|-------|-------|-----------|-------------|-------------|
+| 0     | Impulse | 1 | Weak, fast shots. Minimum cooldown. | 14×2 |
+| 1     | Pulse   | 1 | Standard shots with moderate spread. | 17×8 |
+| 2     | Beam    | 2 | Focused energy beam. | 15×5 |
+| 3     | Burst   | 3 | Rapid burst of energy. | 12×3 |
+| 4     | Wave    | 5 | Ultimate weapon - generates massive energy wave. | 20×12 |
 
 ## Heat System
 
@@ -32,6 +32,7 @@ Players must manage heat carefully when using high-tier weapons:
 - **Low Levels (0-1)**: Minimal heat - can fire continuously
 - **Mid Levels (2)**: Moderate heat - requires brief pauses
 - **High Levels (3-4)**: Significant heat - must space shots carefully
+- **Level 4 (Wave)**: Maximum heat cost (5) - depletes entire heat bar in one shot
 
 ## HUD Display
 
@@ -64,6 +65,7 @@ animationRow = weaponLevel * 2 + direction;
 
 ### Sprite Sheet Layout
 - **File**: `res/gfx/weapon_shots.png`
+- **Palette**: PAL1 (Weapon colors - Cyan/Yellow tones)
 - **Size**: 192×240 pixels (3×4 sprite grid)
 - **Layers**: 10 animation rows (5 levels × 2 directions)
 
@@ -84,19 +86,46 @@ else
     weaponHeat += heatIncrease[weaponLevel];
 ```
 
+### Hitbox Configuration
+```c
+static const u8 shotHitboxLeft[5][2] = {
+    {5, 5},    // Level 0 (Impulse): Left/Right
+    {1, 6},    // Level 1 (Pulse)
+    {1, 8},    // Level 2 (Beam)
+    {1, 11},   // Level 3 (Burst)
+    {2, 10}    // Level 4 (Wave)
+};
+static const u8 shotHitboxTop[5] = {11, 8, 9, 10, 6};
+static const u8 shotHitboxWidth[5] = {14, 17, 15, 12, 20};
+static const u8 shotHitboxHeight[5] = {2, 8, 5, 3, 12};
+static const u8 shotAnimationFrameCounts[5] = {8, 4, 3, 2, 6};
+```
+
 ## Gameplay Tips
 
-1. **Early Weapons**: Use Impulse and Pulse for rapid-fire attacks
-2. **High-Tier Weapons**: Wait for heat to cool before unleashing Wave attack
+1. **Early Weapons**: Use Impulse (Level 0) for rapid-fire attacks with minimal heat
+2. **High-Tier Weapons**: Wait for heat to cool before unleashing Wave attack (Level 4)
 3. **Mixed Strategy**: Switch between weapon levels as heat allows
 4. **Overheat Avoidance**: Watch the HUD heat bar to anticipate cooldown
+5. **Wave Attack**: Most powerful - only use when necessary and heat bar is clear
 
 ## Implementation Files
 
-- **src/main.c**: Core weapon logic, heat system, animation
+- **src/main.c**: Core weapon logic, heat system, animation (5-level support)
 - **tools/extract_level.py**: Sprite asset generation (animation frame mappings)
-- **res/gfx/weapon_shots.png**: Weapon sprite sheet
+- **res/gfx/weapon_shots.png**: Weapon sprite sheet (PAL1 palette)
 - **res/resources.res**: SGDK resource configuration
+
+## Recent Updates
+
+### Version 5 - Five-Level Weapon System
+- Expanded from 4 levels to full 5-level system (0-4)
+- Level 4 (Wave): New ultimate weapon with massive 20×12 hitbox
+- Animation frame support: 8, 4, 3, 2, 6 frames per level
+- Heat cost progression: 1, 1, 2, 3, 5 units
+- Weapon sprite palette changed from PAL3 to PAL1 for better color differentiation
+- First battery (Level 0) now gives weakest shot
+- Proper animation indexing: `animationRow = weaponLevel * 2 + direction`
 
 ## Future Enhancements
 
@@ -104,3 +133,4 @@ else
 - Weapon special effects (screen shake on Wave attack)
 - Heat-based visual effects (weapon glow intensity with heat level)
 - Difficulty scaling (heat generation multipliers)
+- Additional weapon tiers beyond Wave

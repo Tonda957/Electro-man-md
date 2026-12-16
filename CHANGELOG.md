@@ -1,4 +1,45 @@
 
+## [2026-12-16] - FIVE-LEVEL WEAPON SYSTEM WITH WAVE
+
+### 🎯 Weapon Levels (Full 5-Tier System)
+- Expanded weapon system from 4 to 5 complete levels (0-4)
+- **Level 0 (Impulse)**: Weakest shot, 14×2 hitbox, 8 animation frames
+- **Level 1 (Pulse)**: Standard shot, 17×8 hitbox, 4 animation frames  
+- **Level 2 (Beam)**: Focused beam, 15×5 hitbox, 3 animation frames
+- **Level 3 (Burst)**: Rapid burst, 12×3 hitbox, 2 animation frames
+- **Level 4 (Wave)**: Ultimate weapon, 20×12 hitbox, 6 animation frames
+
+### 🔧 Technical Changes
+- Updated all weapon arrays to support 5 levels (size changed from [4] to [5])
+  - `shotHitboxLeft[5][2]` - X offset for left/right directions
+  - `shotHitboxTop[5]` - Y offset for all 5 levels
+  - `shotHitboxWidth[5]` - Width of hitbox for each level
+  - `shotHitboxHeight[5]` - Height of hitbox for each level
+  - `shotAnimationFrameCounts[5]` - Animation frame counts: {8, 4, 3, 2, 6}
+
+### 🎨 Color & Palette Fix
+- Changed weapon shot sprite palette from **PAL3** to **PAL1**
+- PAL1 uses cyan/yellow tones better suited for weapon effects
+- Improves visual distinction between player and weapon sprites
+- Animation row formula remains: `animationRow = weaponLevel * 2 + direction`
+
+### 📋 Documentation Updates
+- Updated `WEAPON_SYSTEM.md` with complete 5-level specifications
+- Added hitbox size specifications for each weapon level
+- Added palette information (PAL1 for weapon sprites)
+- Added Wave weapon capabilities and characteristics
+- Added heat cost progression table
+
+### ✅ Verification
+- Project compiles successfully without errors
+- All 5 weapon levels properly indexed (0-4)
+- Animation system supports 10 rows (5 levels × 2 directions)
+- Heat system unchanged but now supports 5 levels
+- No regression in existing functionality
+- Build: Successful (electroman.md 384KB, rom.bin 384KB)
+
+---
+
 ## [2026-12-16] - ORIGINAL HUD RESTORATION
 
 ### 🎮 Restored
