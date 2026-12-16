@@ -19,7 +19,11 @@ the original game (`EB_HERO.C` / `weapons.ggs`).
 ## Technical Implementation
 
 ### Sprite sheet (`res/gfx/weapon_shots.png`)
-- **Cell size**: 24×48 (`SPRITE WeaponShots "gfx/weapon_shots.png" 3 6 FAST 0 NONE SPRITE`)
+- **Cell size**: 24×48 (`SPRITE WeaponShots "gfx/weapon_shots.png" 3 6 FAST 0 NONE NONE`)
+- Sprite optimisation is disabled on purpose: every frame is a plain 24×32
+  (+24×16 for the bow) hardware sprite pair, which avoids odd sprite sizes
+  (the green beam used to be a lone 24×8 sprite) that some web emulators
+  such as EmulatorJS did not draw
 - **Dimensions**: 192×480 (8 columns × 10 rows)
 - **Palette**: level objects palette (**PAL3**, `level1_objects_pal3.png`); the
   shot sprite must be added with `PAL3`, otherwise all colours are wrong
