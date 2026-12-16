@@ -13,6 +13,7 @@
 #define SCREEN_SEAM_SUPPORT_OFFSET 4
 #define SPRITE_VRAM_TILE_COUNT 384
 #define LEVEL1_TILE_INDEX (TILE_USERINDEX + SPRITE_VRAM_TILE_COUNT)
+#define HUD_TILE_INDEX (LEVEL1_TILE_INDEX + Level1Tiles.numTile)
 #define SHOT_SPRITE_SIZE 24
 #define SHOT_ANIMATION_FRAME_DELAY 2
 #define PLAYER_LEFT_MUZZLE_X 2
@@ -1348,24 +1349,24 @@ static void updateHud(void)
     u8 weaponSegments = weaponLevel + 1;
     
     /* Clear blue bar area (4 tiles wide) */
-    VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL0, 0, 0, 0), 1, 27, 4, 1);
+    VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL0, 0, 0, 0, 0), 1, 27, 4, 1);
     
     /* Fill blue bar with weapon segments using PAL1 */
     if (weaponSegments > 0)
     {
-        VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL1, 0, 0, 0), 1, 27, weaponSegments, 1);
+        VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL1, 0, 0, 0, HUD_TILE_INDEX), 1, 27, weaponSegments, 1);
     }
     
     /* Red disk count bar (RIGHT side) */
     /* Max disks = 3, so 3 segments */
     
     /* Clear red bar area (3 tiles wide) */
-    VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL0, 0, 0, 0), 36, 27, 3, 1);
+    VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL0, 0, 0, 0, 0), 36, 27, 3, 1);
     
     /* Fill red bar with disk count segments using PAL2 */
     if (collectedDiskCount > 0)
     {
-        VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL2, 0, 0, 0), 36, 27, collectedDiskCount, 1);
+        VDP_fillTileMapRect(BG_A, TILE_ATTR_FULL(PAL2, 0, 0, 0, HUD_TILE_INDEX), 36, 27, collectedDiskCount, 1);
     }
 }
 
@@ -1501,12 +1502,19 @@ int main(bool hardReset)
         const u16 firstPlaneAddress = (planeAAddress < planeBAddress)
             ? planeAAddress : planeBAddress;
         const u32 tilesEndAddress =
-            ((u32) LEVEL1_TILE_INDEX + Level1Tiles.numTile) * 32;
+            ((u32) LEVEL1_TILE_INDEX + Level1Tiles.numTile + 1) * 32;
 
         if (tilesEndAddress > firstPlaneAddress)
             showError("LEVEL TILE VRAM OVERFLOW");
     }
     VDP_loadTileSet(&Level1Tiles, LEVEL1_TILE_INDEX, DMA);
+    {
+        static const u32 hudTile[8] = {
+            0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+            0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF
+        };
+        VDP_loadTileData(hudTile, HUD_TILE_INDEX, 1, CPU);
+    }
 
     initialScreen = getPlayerScreen();
     cameraX = (initialScreen % 16) * LEVEL_SCREEN_WIDTH;
